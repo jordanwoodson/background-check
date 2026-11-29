@@ -92,7 +92,7 @@ class NetworkCaptureTest {
     @Test fun accessFirewallPermissions() {
         compose.onNodeWithTag("nav-access").performClick()
         val heading = "network-settings-heading-firewall-permissions"
-        compose.onNodeWithTag("access-list").performScrollToNode(hasTestTag(heading))
+        compose.scrollPaneTo("access-list", hasTestTag(heading))
         compose.onNodeWithTag(heading).performScrollTo().assertIsDisplayed()
         capture("access-firewall-permissions")
     }

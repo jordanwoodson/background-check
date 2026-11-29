@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -167,16 +168,15 @@ internal fun AppDetailSheet(
     val backgroundKnown = policy?.backgroundMode != null && (!legacyRelevant || policy.legacyMode != null)
     val canChangeBackground = canChange && backgroundKnown && policy?.uidOverride == false
     val canChangeDoze = canChange && policy?.dozeExempt != null
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Ink,
-        contentColor = Foreground,
-        dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
+    val spec = LocalFoldSpec.current
+    // Folded, details rise from the bottom edge within reach of one thumb. Unfolded, they fill the
+    // pane to the right of the fold and the list stays in view; the same content serves both.
+    val sideStart = if (spec.sideBySide) 12.dp else 22.dp
+    val sideEnd = if (spec.sideBySide) 20.dp else 22.dp
+    val detailScroll = key(app.key) { rememberScrollState() }
+    val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = sideStart, end = sideEnd, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Eyebrow("APP DETAILS")
                     val pinned = state.pins.any { it.matches(app) }
@@ -204,7 +204,7 @@ internal fun AppDetailSheet(
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(key(app.key) { rememberScrollState() }).padding(start = 22.dp, end = 22.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(detailScroll).padding(start = sideStart, end = sideEnd, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(15.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(app.packageName, 62.dp, userId = app.userId, userSerial = app.profile.serialNumber)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -294,7 +294,7 @@ internal fun AppDetailSheet(
                         }
                         PolicyChoice("Allow background work", "Let the app work while you’re away.", selected = policy?.backgroundMode == "allow" && (!legacyRelevant || policy.legacyMode == "allow"), enabled = canChangeBackground, onClick = { confirmation = ControlAction.ALLOW_BACKGROUND })
                         PolicyChoice("Restrict background work", "Reduce background work; some features may be delayed.", selected = policy?.backgroundMode in setOf("ignore", "deny") && (!legacyRelevant || policy?.legacyMode in setOf("ignore", "deny")), enabled = canChangeBackground, onClick = { confirmation = ControlAction.RESTRICT_BACKGROUND })
-                        Text("These rules may differ from the battery modes in Motorola Settings.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                        Text("These rules may differ from this app’s battery setting in Android Settings.", style = MaterialTheme.typography.bodySmall, color = Muted)
                     }
                     HorizontalDivider(color = Outline)
                     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -357,6 +357,17 @@ internal fun AppDetailSheet(
             }
         }
     }
+    if (spec.twoPane) {
+        BackHandler(onBack = onDismiss)
+        SecondaryPaneOverlay { DetailPaneSurface("app-detail-pane", body) }
+    } else ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Ink,
+        contentColor = Foreground,
+        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) { body() }
     if (confirmForceStop) {
         AlertDialog(
             modifier = confirmationModifier,

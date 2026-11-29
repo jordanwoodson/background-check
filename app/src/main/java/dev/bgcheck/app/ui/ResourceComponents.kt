@@ -80,9 +80,9 @@ internal fun BatteryFlowCard(battery: BatteryInfo) {
 }
 
 @Composable
-internal fun ResourceTrends(history: List<ResourceHistoryPoint>, totalMemoryKb: Long?) {
+internal fun ResourceTrends(history: List<ResourceHistoryPoint>, totalMemoryKb: Long?, initiallyExpanded: Boolean = false) {
     val points = history.takeLast(60)
-    Disclosure("Session trend", if (points.isEmpty()) "Trends appear after sampling" else "${points.size} samples in this session") {
+    Disclosure("Session trend", if (points.isEmpty()) "Trends appear after sampling" else "${points.size} samples in this session", initiallyExpanded = initiallyExpanded) {
         if (points.isEmpty()) {
             SourceNote("Live samples appear here while the Monitor is open. No background monitoring.")
         } else {

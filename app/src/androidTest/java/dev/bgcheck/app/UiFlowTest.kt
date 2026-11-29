@@ -76,7 +76,7 @@ class UiFlowTest {
         compose.onNodeWithContentDescription("Close app details").assertIsDisplayed().performClick()
         compose.onNodeWithText("Overview").performClick()
         val recordTag = "history-record-${change.id}"
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasTestTag(recordTag))
+        compose.scrollPaneTo("overview-list", hasTestTag(recordTag))
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag(recordTag)))
             .performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(20_000) {

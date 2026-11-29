@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,7 +42,10 @@ internal fun AccessScreen(state: UiState, onConnect: () -> Unit, onOpenShizuku: 
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val firewallPermissions = rememberFirewallPermissionsContent(onShowShizuku = { scope.launch { list.animateScrollToItem(1) } })
-    LazyColumn(modifier = Modifier.testTag("access-list"), state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    val twoPane = LocalFoldSpec.current.twoPane
+    val helpList = rememberLazyListState()
+    // The connection itself. Unfolded, it stays on the left while setup help and permissions scroll on the right.
+    val connection: LazyListScope.() -> Unit = {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Eyebrow("access / shizuku")
@@ -95,6 +99,8 @@ internal fun AccessScreen(state: UiState, onConnect: () -> Unit, onOpenShizuku: 
                 Capability("App controls", "Review settings, make changes and restore them.")
             }
         }
+    }
+    val help: LazyListScope.() -> Unit = {
         item {
             // A newly connected session always starts with onboarding tucked away.
             key(ready) {
@@ -108,7 +114,19 @@ internal fun AccessScreen(state: UiState, onConnect: () -> Unit, onOpenShizuku: 
             }
         }
         item { FirewallPermissionsSection(firewallPermissions) }
+    }
+    val local: LazyListScope.() -> Unit = {
         item { InfoCard("Local by design", "No internet permission or analytics. Resource sampling runs while Monitor is open. Firewall controls live in the Network tab. Your data stays on this device.", Icons.Rounded.Shield, accent = Green) }
+    }
+    if (twoPane) Panes(
+        primary = {
+            LazyColumn(modifier = Modifier.testTag("access-list"), state = list, contentPadding = panePadding(Pane.PRIMARY), verticalArrangement = Arrangement.spacedBy(20.dp)) { connection(); local() }
+        },
+        secondary = {
+            LazyColumn(modifier = Modifier.testTag("access-list-secondary"), state = helpList, contentPadding = panePadding(Pane.SECONDARY), verticalArrangement = Arrangement.spacedBy(20.dp)) { help() }
+        },
+    ) else LazyColumn(modifier = Modifier.testTag("access-list"), state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        connection(); help(); local()
     }
 }
 

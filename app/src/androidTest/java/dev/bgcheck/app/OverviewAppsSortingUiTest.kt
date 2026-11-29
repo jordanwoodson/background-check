@@ -36,24 +36,26 @@ class OverviewAppsSortingUiTest {
 
     private fun sort(list: String, id: String, key: String) {
         if (id == "apps") compose.openAppFilters()
-        compose.onNodeWithTag(list).performScrollToNode(hasTestTag("$id-sort"))
+        compose.scrollPaneTo(list, hasTestTag("$id-sort"))
         compose.onNodeWithTag("$id-sort").performScrollTo().performClick()
         compose.onNodeWithText(key, useUnmergedTree = false).performClick()
     }
 
     private fun reverse(list: String, id: String) {
-        compose.onNodeWithTag(list).performScrollToNode(hasTestTag("$id-direction"))
+        compose.scrollPaneTo(list, hasTestTag("$id-direction"))
         compose.onNodeWithTag("$id-direction").performScrollTo().performClick()
     }
 
     private fun assertOrder(list: String, vararg labels: String) {
-        compose.onNodeWithTag(list).performScrollToNode(hasText(labels.last()))
+        compose.scrollPaneTo(list, hasText(labels.last()))
         compose.onNodeWithText(labels.last()).performScrollTo()
         // Keep the last label near the viewport bottom so preceding rows remain
         // visible even on compact phones; scrolling to a child may align it at top.
-        val viewportBottom = compose.onNodeWithTag(list).fetchSemanticsNode().boundsInRoot.bottom
+        // Unfolded, apps and history scroll in the pane to the right of the fold.
+        val pane = if (compose.onAllNodes(hasText(labels.last()) and hasAnyAncestor(hasTestTag(list))).fetchSemanticsNodes().isNotEmpty()) list else "$list-secondary"
+        val viewportBottom = compose.onNodeWithTag(pane).fetchSemanticsNode().boundsInRoot.bottom
         val lastBottom = compose.onNodeWithText(labels.last()).fetchSemanticsNode().boundsInRoot.bottom
-        compose.onNodeWithTag(list).performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+        compose.onNodeWithTag(pane).performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
             scroll(0f, lastBottom - viewportBottom + 16f)
         }
         val positions = labels.map { label -> compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top }
@@ -116,7 +118,7 @@ class OverviewAppsSortingUiTest {
         compose.onNodeWithTag("apps-sort").assertTextContains("Name", substring = true)
         compose.onNodeWithTag("apps-direction").assertTextContains("Ascending", substring = true)
         compose.onNodeWithText("Overview").performClick()
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasTestTag("active-apps-sort"))
+        compose.scrollPaneTo("overview-list", hasTestTag("active-apps-sort"))
         compose.onNodeWithTag("active-apps-sort").assertTextContains("UID", substring = true)
         compose.onNodeWithTag("active-apps-direction").assertTextContains("Descending", substring = true)
         assertOrder("overview-list", "Foxtrot", "Echo")
@@ -134,11 +136,11 @@ class OverviewAppsSortingUiTest {
         assertOrder("overview-list", "Change Foxtrot", "Change Echo")
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("history-record-Foxtrot"))).performClick()
         compose.runOnIdle { assertEquals("Foxtrot", undone?.id) }
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasText("Show all 6 changes"))
+        compose.scrollPaneTo("overview-list", hasText("Show all 6 changes"))
         compose.onNodeWithText("Show all 6 changes").performClick()
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasText("Change Alpha"))
+        compose.scrollPaneTo("overview-list", hasText("Change Alpha"))
         compose.onNodeWithText("Change Alpha").assertIsDisplayed()
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasText("Show fewer changes"))
+        compose.scrollPaneTo("overview-list", hasText("Show fewer changes"))
         compose.onNodeWithText("Show fewer changes").performClick()
         assertOrder("overview-list", "Change Foxtrot", "Change Echo")
     }

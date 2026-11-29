@@ -201,13 +201,16 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
         }
     }
     BackHandler(enabled = selectionMode && !batchOpen && !settingsOpen && selectedSheet == null) { exitSelection() }
-    if (settingsOpen) {
+    val twoPane = LocalFoldSpec.current.twoPane
+    // On one pane, settings take over the page. Beside the fold they open on the right and the app list stays put.
+    if (settingsOpen && !twoPane) {
         NetworkSettingsScreen(onBack = { settingsOpen = false })
         return
     }
+    val list: @Composable () -> Unit = {
     Column(Modifier.fillMaxSize().testTag("network-screen")) {
         LazyColumn(state = listState, modifier = Modifier.weight(1f).testTag("network-list"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            contentPadding = panePadding(if (twoPane) Pane.PRIMARY else Pane.SINGLE), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,7 +218,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Network", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                        IconButton(onClick = { settingsOpen = true }, modifier = Modifier.testTag("network-open-settings")) { Icon(Icons.Rounded.Settings, "Firewall settings", tint = Purple) }
+                        IconButton(onClick = { selectedSheet = null; settingsOpen = true }, modifier = Modifier.testTag("network-open-settings")) { Icon(Icons.Rounded.Settings, "Firewall settings", tint = Purple) }
                     }
                 }
             }
@@ -311,12 +314,14 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                 NetworkRow(pkg, compact, backend, state.blockingContext, hasCellular, limited,
                     selectionMode, selection.any { it.id == pkg.id }, onClick = {
                         focus.clearFocus()
-                        if (selectionMode) select(pkg) else selectedSheet = NetworkSelection(pkg.id, pkg.identity).encode()
-                    }, onLongClick = { focus.clearFocus(); select(pkg) }, onToggle = { quickToggle(pkg, it) })
+                        if (selectionMode) select(pkg) else { settingsOpen = false; selectedSheet = NetworkSelection(pkg.id, pkg.identity).encode() }
+                    }, onLongClick = { focus.clearFocus(); select(pkg) }, onToggle = { quickToggle(pkg, it) },
+                    current = twoPane && sheetPackage?.let { it.id == pkg.id && it.identity == pkg.identity } == true)
             }
         }
     }
-    if (sheetPackage != null) {
+    }
+    val appRules: (@Composable () -> Unit)? = if (sheetPackage != null) { {
         val mainApp = mainState.apps.firstOrNull { it.packageName == sheetPackage.packageName && it.userId == sheetPackage.userId &&
             it.uid == sheetPackage.uid && it.profile.serialNumber == sheetPackage.userSerial }
         val profileName = profiles.firstOrNull { it.userId == sheetPackage.userId }?.displayName ?:
@@ -326,16 +331,31 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
             onOpenAppSettings = { onOpenAppSettings(mainApp ?: AppEntry(sheetPackage.packageName, sheetPackage.name, sheetPackage.uid.takeIf { it >= 0 } ?: sheetPackage.userId * 100000,
                 sheetPackage.type == dev.bgcheck.network.domain.model.PackageType.SYSTEM,
                 profile = AndroidProfile(sheetPackage.userId, profileName, sheetPackage.isWorkProfile, sheetPackage.userSerial))) },
-            onAppDetails = onAppDetails, onChange = { control, blocked -> apply(RuleChange(sheetPackage, control, blocked)) })
-    }
-    if (batchOpen && selectedPackages.isNotEmpty()) NetworkBatchSheet(selectedPackages, granular, limited, hasCellular,
+            onAppDetails = onAppDetails, onChange = { control, blocked -> apply(RuleChange(sheetPackage, control, blocked)) }, pane = twoPane)
+    } } else null
+    val batchRules: (@Composable () -> Unit)? = if (batchOpen && selectedPackages.isNotEmpty()) { {
+        NetworkBatchSheet(selectedPackages, granular, limited, hasCellular,
         backend == FirewallBackendType.IPTABLES, onDismiss = { batchOpen = false }, onChange = { control, blocked ->
             model.applyBatchNetworkControl(selectedPackages, control, blocked)
         }, onAllowAll = {
             model.batchAllowPackages(selectedPackages.map { it.id }, selectedPackages.associate { it.id to it.identity }); exitSelection()
         }, onBlockAll = {
             model.batchBlockPackages(selectedPackages.map { it.id }, selectedPackages.associate { it.id to it.identity }); exitSelection()
-        })
+        }, pane = twoPane)
+    } } else null
+    if (twoPane) Panes(primary = list, secondary = {
+        when {
+            batchRules != null -> batchRules()
+            appRules != null -> appRules()
+            settingsOpen -> NetworkSettingsScreen(onBack = { settingsOpen = false })
+            else -> PanePlaceholder(Icons.Rounded.Shield, "Choose an app",
+                "Its Wi-Fi, mobile data and roaming rules open here. Use the switches in the list for quick changes.")
+        }
+    }) else {
+        list()
+        appRules?.invoke()
+        batchRules?.invoke()
+    }
     if (confirmStop) AlertDialog(onDismissRequest = { confirmStop = false }, title = { Text("Turn off the firewall?") },
         text = { Text("Saved network rules will stop protecting your apps.") }, containerColor = Panel,
         confirmButton = { TextButton(onClick = { confirmStop = false; model.stopFirewall() }) { Text("Turn off") } },

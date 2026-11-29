@@ -101,12 +101,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.lazy.LazyListScope
 import dev.bgcheck.app.R
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +120,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bgcheck.app.data.AccessState
@@ -213,12 +218,21 @@ fun BackgroundCheckApp(
             onClearMessage()
         }
     }
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val spec = rememberFoldSpec()
+    val rail = spec.navigation == NavigationStyle.RAIL
+    // Beside the fold, details stay open next to the navigation, so changing page closes them.
+    fun navigate(item: Page) {
+        if (spec.twoPane) onDismissDetail()
+        page = item
+    }
+    CompositionLocalProvider(LocalFoldSpec provides spec, LocalSecondaryCovered provides (spec.twoPane && state.selected != null)) {
     Scaffold(
         containerColor = Ink,
-        snackbarHost = { SnackbarHost(snackbar) },
+        contentWindowInsets = paneWindowInsets,
+        // Beside the fold, messages appear under the pane where changes are made.
+        snackbarHost = { SnackbarHost(snackbar, if (spec.sideBySide) Modifier.padding(start = (spec.leadingDp + spec.primaryDp + spec.gapDp).dp) else Modifier) },
         bottomBar = {
-            if (!wide && LocalDensity.current.fontScale > 1.3f) {
+            if (!rail && LocalDensity.current.fontScale > LARGE_TEXT_SCALE) {
                 val density = LocalDensity.current
                 val labelStyle = MaterialTheme.typography.labelMedium
                 val textMeasurer = rememberTextMeasurer()
@@ -235,7 +249,7 @@ fun BackgroundCheckApp(
                                         Modifier.weight(1f).heightIn(min = 56.dp).testTag("nav-${item.name.lowercase()}")
                                             .clip(RoundedCornerShape(24.dp))
                                             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                            .selectable(selected, role = Role.Tab, onClick = { page = item })
+                                            .selectable(selected, role = Role.Tab, onClick = { navigate(item) })
                                             .padding(horizontal = 8.dp, vertical = 10.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -258,13 +272,13 @@ fun BackgroundCheckApp(
                         }
                     }
                 }
-            } else if (!wide) {
+            } else if (!rail) {
                 NavigationBar(modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(28.dp)), containerColor = Panel, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                     Page.entries.forEach { item ->
                         NavigationBarItem(
                             modifier = Modifier.testTag("nav-${item.name.lowercase()}"),
                             selected = page == item,
-                            onClick = { page = item },
+                            onClick = { navigate(item) },
                             icon = { Icon(item.icon, contentDescription = null, modifier = Modifier.size(23.dp)) },
                             label = { Text(item.label) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = Purple, selectedTextColor = Purple, indicatorColor = MaterialTheme.colorScheme.primaryContainer, unselectedIconColor = Muted, unselectedTextColor = Muted),
@@ -274,17 +288,25 @@ fun BackgroundCheckApp(
             }
         },
     ) { padding ->
-        Row(Modifier.fillMaxSize().padding(padding)) {
-            if (wide) {
-                NavigationRail(modifier = Modifier.verticalScroll(rememberScrollState()), containerColor = Panel, windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    Page.entries.forEach { item ->
-                        NavigationRailItem(modifier = Modifier.testTag("nav-${item.name.lowercase()}"), selected = page == item, onClick = { page = item },
-                            icon = { Icon(item.icon, null) }, label = { Text(item.label) })
+        Box(Modifier.fillMaxSize().padding(padding)) {
+        Row(Modifier.fillMaxSize()) {
+            if (spec.sideBySide) {
+                FoldRail(page, state, ::navigate, onRefresh)
+            } else if (rail) {
+                // Rail labels stop growing at 130% text so they stay inside the rail; page content keeps the full size.
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(LARGE_TEXT_SCALE))) {
+                    NavigationRail(modifier = Modifier.verticalScroll(rememberScrollState()), containerColor = Panel, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                        Page.entries.forEach { item ->
+                            NavigationRailItem(modifier = Modifier.testTag("nav-${item.name.lowercase()}"), selected = page == item, onClick = { navigate(item) },
+                                icon = { Icon(item.icon, null) }, label = { Text(item.label, maxLines = 1, softWrap = false) })
+                        }
                     }
                 }
             }
             Column(Modifier.weight(1f).fillMaxSize()) {
-                AppHeader(state, onRefresh)
+                // The fold rail carries the brand mark and Refresh, leaving both panes their full height.
+                if (!spec.sideBySide) AppHeader(state, onRefresh, if (spec.stacked) Modifier.height(TABLETOP_HEADER_DP.dp) else Modifier)
                 AnimatedContent(
                     targetState = page, modifier = Modifier.weight(1f), label = "Page transition",
                     transitionSpec = { (fadeIn(tween(200, 40)) + slideInVertically(tween(220)) { it / 40 }) togetherWith fadeOut(tween(100)) },
@@ -306,7 +328,6 @@ fun BackgroundCheckApp(
                 }
             }
         }
-    }
     state.selected?.let { app ->
         detailState.SaveableStateProvider("${app.key}:${app.profile.serialNumber}") {
             AppDetailSheet(state, app, onDismissDetail, onAction, onOpenAppSettings,
@@ -320,11 +341,14 @@ fun BackgroundCheckApp(
                 }, onTogglePin = onTogglePin)
         }
     }
+        }
+    }
+    }
 }
 
 @Composable
-private fun AppHeader(state: UiState, onRefresh: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun AppHeader(state: UiState, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.brand_mark), null, Modifier.size(34.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -333,12 +357,40 @@ private fun AppHeader(state: UiState, onRefresh: () -> Unit) {
                 Text("Battery · apps · privacy", style = MaterialTheme.typography.labelSmall, color = Muted)
             }
         }
-        if (state.loading || state.refreshing) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "Refreshing app and battery information" }, strokeWidth = 2.dp)
+        RefreshButton(state, onRefresh)
+    }
+}
+
+@Composable
+private fun RefreshButton(state: UiState, onRefresh: () -> Unit) {
+    if (state.loading || state.refreshing) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "Refreshing app and battery information" }, strokeWidth = 2.dp)
+        }
+    } else {
+        IconButton(onClick = onRefresh, enabled = !state.busy) { Icon(Icons.Rounded.Refresh, "Refresh app and battery information", tint = Muted) }
+    }
+}
+
+/**
+ * The unfolded counterpart of the bottom dock: the same rounded panel, turned on its side
+ * along the left edge. Destinations sit mid-height, where a thumb rests when the open
+ * phone is held in two hands.
+ */
+@Composable
+private fun FoldRail(page: Page, state: UiState, onNavigate: (Page) -> Unit, onRefresh: () -> Unit) {
+    BoxWithConstraints(Modifier.width(RAIL_WIDTH_DP.dp).fillMaxHeight().padding(horizontal = 6.dp, vertical = 6.dp).clip(RoundedCornerShape(28.dp)).background(Panel)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+            Image(painterResource(R.drawable.brand_mark), "Background Check", Modifier.size(34.dp))
+            Column(Modifier.selectableGroup().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Page.entries.forEach { item ->
+                    NavigationRailItem(modifier = Modifier.testTag("nav-${item.name.lowercase()}"), selected = page == item, onClick = { onNavigate(item) },
+                        icon = { Icon(item.icon, null, Modifier.size(23.dp)) }, label = { Text(item.label, maxLines = 1, softWrap = false) },
+                        colors = NavigationRailItemDefaults.colors(selectedIconColor = Purple, selectedTextColor = Purple, indicatorColor = MaterialTheme.colorScheme.primaryContainer, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                }
             }
-        } else {
-            IconButton(onClick = onRefresh, enabled = !state.busy) { Icon(Icons.Rounded.Refresh, "Refresh app and battery information", tint = Muted) }
+            RefreshButton(state, onRefresh)
         }
     }
 }
@@ -370,7 +422,8 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
     val changes = remember(state.changes, state.networkChanges, profileId, historyQuery, historySort, historyDirection) {
         ChangeTimeline.entries(state.changes, state.networkChanges, profileId, historyQuery, historySort, historyDirection)
     }
-    LazyColumn(modifier = Modifier.testTag("overview-list"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    val pinnedApps = scopedApps.filter { app -> state.pins.any { it.matches(app) } }
+    val intro: LazyListScope.() -> Unit = {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -387,11 +440,14 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
         item { ProtectionCard(state.access, state.protection, onOpenNetwork) }
         item { BatteryCard(state.battery) }
         item { ProfileFilters("overview", profiles, profileId) { profileId = it } }
-        val pinnedApps = scopedApps.filter { app -> state.pins.any { it.matches(app) } }
+    }
+    val pinned: LazyListScope.() -> Unit = {
         if (pinnedApps.isNotEmpty()) {
             item { SectionHeading("Pinned apps") }
-            items(pinnedApps, key = { "pinned-${it.key}" }) { app -> AppRow(app, onClick = { onSelect(app) }) }
+            items(pinnedApps, key = { "pinned-${it.key}" }) { app -> AppRow(app, current = state.isShowing(app), onClick = { onSelect(app) }) }
         }
+    }
+    val snapshot: LazyListScope.() -> Unit = {
         if (state.access in setOf(AccessState.NOT_RUNNING, AccessState.NEEDS_PERMISSION, AccessState.ERROR)) {
             item { AccessPrompt(state.access, onAccess) }
         }
@@ -422,6 +478,8 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
         if (state.warnings.isNotEmpty()) {
             item { InfoCard("Some readings are unavailable", state.warnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
         }
+    }
+    val activity: LazyListScope.() -> Unit = {
         if (known && activeApps.isNotEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -433,7 +491,7 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
                 SortControls("active-apps", AppSort.entries, activeSort, activeDirection,
                     onSort = { activeSort = it }, onDirection = { activeDirection = it })
             }
-            items(activeApps, key = { "active-${it.key}" }) { AppRow(it, sort = activeSort, modifier = Modifier.animateItem(), onClick = { onSelect(it) }) }
+            items(activeApps, key = { "active-${it.key}" }) { AppRow(it, sort = activeSort, modifier = Modifier.animateItem(), current = state.isShowing(it), onClick = { onSelect(it) }) }
         }
         item { SectionHeading("Your changes", "${changes.size} recorded") }
         item {
@@ -469,7 +527,26 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
                 }
             }
         }
+    }
+    val footer: LazyListScope.() -> Unit = {
         item { Text("Local data · no analytics", style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) }
+    }
+    val listState = rememberLazyListState()
+    val activityState = rememberLazyListState()
+    // Unfolded: device status stays on the left of the fold; apps and change history scroll on the right.
+    if (LocalFoldSpec.current.twoPane) Panes(
+        primary = {
+            LazyColumn(state = listState, modifier = Modifier.testTag("overview-list"), contentPadding = panePadding(Pane.PRIMARY, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                intro(); snapshot(); footer()
+            }
+        },
+        secondary = {
+            LazyColumn(state = activityState, modifier = Modifier.testTag("overview-list-secondary"), contentPadding = panePadding(Pane.SECONDARY, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                pinned(); activity()
+            }
+        },
+    ) else LazyColumn(state = listState, modifier = Modifier.testTag("overview-list"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        intro(); pinned(); snapshot(); activity(); footer()
     }
 }
 
@@ -609,7 +686,9 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
         }, sort, direction)
     }
     val actions = rememberAppsPackageActions(state, apps, type, protection.orEmpty(), protection != null, snackbar, onRefresh)
-    LazyColumn(state = listState, modifier = Modifier.testTag("apps-list"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val twoPane = LocalFoldSpec.current.twoPane
+    val list: @Composable () -> Unit = {
+    LazyColumn(state = listState, modifier = Modifier.testTag("apps-list"), contentPadding = panePadding(if (twoPane) Pane.PRIMARY else Pane.SINGLE), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                 Text("Your apps", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
@@ -728,13 +807,29 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                 AppRow(app, sort = sort, modifier = Modifier.animateItem(), compact = compact,
                     protectionLabel = level?.name?.lowercase()?.replaceFirstChar { it.titlecase() },
                     selectionMode = actions.selectionMode, selected = actions.selection.any { it == AppsSelection.from(app) },
-                    selectionRefusal = actions.selectionRefusal(app),
+                    selectionRefusal = actions.selectionRefusal(app), current = twoPane && state.isShowing(app),
                     onLongClick = { focusManager.clearFocus(); actions.select(app) },
                     onClick = { focusManager.clearFocus(); if (actions.selectionMode) actions.select(app) else onSelect(app) })
             }
         }
     }
+    }
+    // Unfolded: the inventory keeps its place on the left while the chosen app opens on the right.
+    if (twoPane) Panes(primary = list, secondary = {
+        val pinnedApps = state.apps.filter { app -> state.pins.any { it.matches(app) } }
+        PanePlaceholder(Icons.Rounded.Apps, "Choose an app",
+            "Background access, battery optimization, network rules and package details open here, beside the list.") {
+            if (pinnedApps.isNotEmpty()) {
+                SectionHeading("Pinned apps")
+                pinnedApps.forEach { app -> AppRow(app, compact = true, onClick = { onSelect(app) }) }
+            }
+        }
+    }) else list()
 }
+
+/** Whether [app] is the one whose details are open. */
+internal fun UiState.isShowing(app: AppEntry): Boolean =
+    selected?.let { it.key == app.key && it.profile.serialNumber == app.profile.serialNumber } == true
 
 @Composable
 internal fun appFilterColors() = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = Purple, containerColor = Ink, labelColor = Muted)

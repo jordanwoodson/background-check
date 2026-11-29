@@ -76,7 +76,8 @@ class UiPolishCaptureTest {
         compose.onNodeWithText("Monitor").performClick()
         compose.onNodeWithText("CPU · all cores").assertIsDisplayed()
         compose.onNodeWithText("RAM available").assertIsDisplayed()
-        compose.onNodeWithText("18.6%").assertIsDisplayed()
+        // Unfolded, the open session trend repeats the latest CPU value below the device card.
+        compose.onAllNodesWithText("18.6%").onFirst().assertIsDisplayed()
         compose.onNodeWithText("3.44 GiB").assertIsDisplayed()
     }
 
@@ -143,8 +144,7 @@ class UiPolishCaptureTest {
         compose.onNodeWithText("Access").performClick()
         capture("12-access-connected")
         val details = hasText(if (baseline) "Wireless debugging settings" else "Review settings, make changes and restore them.")
-        compose.onNodeWithTag("access-list").performScrollToNode(details)
-        compose.onNode(details).performScrollTo().assertIsDisplayed()
+        scrollListTo("access-list", details)
         capture("13-access-details")
     }
 
@@ -198,11 +198,10 @@ class UiPolishCaptureTest {
         compose.onNodeWithText("Access").performClick()
         capture("22-access-disconnected")
         if (!baseline) {
-            compose.onNodeWithTag("access-list").performScrollToNode(hasText("Connection help"))
+            scrollListTo("access-list", "Connection help")
             compose.onNodeWithText("Connection help").performClick()
         }
-        compose.onNodeWithTag("access-list").performScrollToNode(hasText("Wireless debugging settings"))
-        compose.onNodeWithText("Wireless debugging settings").performScrollTo().assertIsDisplayed()
+        scrollListTo("access-list", "Wireless debugging settings")
         capture("23-access-connection-help")
     }
 
@@ -232,7 +231,7 @@ class UiPolishCaptureTest {
     private fun scrollListTo(listTag: String, target: SemanticsMatcher) {
         // A section heading may fit while every value below it remains off-screen.
         // Bring a complete data row or the section's last relevant value into view.
-        compose.onNodeWithTag(listTag).performScrollToNode(target)
+        compose.scrollPaneTo(listTag, target)
         compose.onNode(target).performScrollTo().assertIsDisplayed()
     }
 

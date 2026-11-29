@@ -29,7 +29,7 @@ class AccessUxTest {
         compose.onNodeWithText("You’re connected").assertIsDisplayed()
         compose.onNodeWithText("Grant access").assertDoesNotExist()
         compose.onNodeWithText("Check connection").assertDoesNotExist()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Connection help"))
+        compose.scrollPaneTo("access-list", hasText("Connection help"))
         compose.onNodeWithText("Pair with wireless debugging").assertDoesNotExist()
         compose.onNodeWithText("Start, then allow access").assertDoesNotExist()
 
@@ -38,7 +38,7 @@ class AccessUxTest {
             "Open Shizuku", "Pair with wireless debugging", "Start, then allow access",
         ).forEach { title ->
             val heading = hasText(title) and !hasClickAction()
-            compose.onNode(hasScrollAction()).performScrollToNode(heading)
+            compose.scrollPaneTo("access-list", heading)
             compose.onNode(heading).performScrollTo().assertIsDisplayed()
         }
     }
@@ -51,30 +51,30 @@ class AccessUxTest {
         compose.onAllNodesWithText("Grant access").assertCountEquals(1)
         compose.onNodeWithText("Grant access").assertIsEnabled()
         compose.onNodeWithText("Check connection").assertDoesNotExist()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Connection help"))
+        compose.scrollPaneTo("access-list", hasText("Connection help"))
         compose.onNodeWithText("Pair with wireless debugging").assertDoesNotExist()
         compose.onNodeWithText("Connection help").performClick()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Pair with wireless debugging"))
+        compose.scrollPaneTo("access-list", hasText("Pair with wireless debugging"))
         compose.onNodeWithText("Pair with wireless debugging").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun connectingSuccessfullyCollapsesPreviouslyOpenedSetupHelp() {
         val state = show(UiState(access = AccessState.NEEDS_PERMISSION, loading = false))
         compose.onNodeWithText("Access").performClick()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Connection help"))
+        compose.scrollPaneTo("access-list", hasText("Connection help"))
         compose.onNodeWithText("Connection help").performClick()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Pair with wireless debugging"))
+        compose.scrollPaneTo("access-list", hasText("Pair with wireless debugging"))
         compose.onNodeWithText("Pair with wireless debugging").performScrollTo().assertIsDisplayed()
 
         compose.runOnIdle { state.value = state.value.copy(access = AccessState.READY) }
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Connection help"))
+        compose.scrollPaneTo("access-list", hasText("Connection help"))
         compose.onNodeWithText("Connection help").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"),
         )
         compose.onNodeWithText("Pair with wireless debugging").assertDoesNotExist()
         compose.onNodeWithText("Grant access").assertDoesNotExist()
         compose.onNodeWithText("Check connection").assertDoesNotExist()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("You’re connected"))
+        compose.scrollPaneTo("access-list", hasText("You’re connected"))
         compose.onNodeWithText("You’re connected").assertIsDisplayed()
     }
 

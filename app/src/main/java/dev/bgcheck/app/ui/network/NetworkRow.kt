@@ -28,10 +28,11 @@ import dev.bgcheck.network.domain.model.NetworkPackage
 internal fun NetworkRow(pkg: NetworkPackage, compact: Boolean,
     backend: FirewallBackendType?, blockingContext: BlockingContext, hasCellular: Boolean, limited: Boolean,
     selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit,
-    onToggle: (NetworkControl) -> Unit) {
+    onToggle: (NetworkControl) -> Unit, current: Boolean = false) {
     val enabled = selectionRefusal(pkg, backend, blockingContext) == null
     val large = LocalDensity.current.fontScale > 1.3f
-    Surface(color = Panel, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()
+    Surface(color = if (current) PanelRaised else Panel, contentColor = Foreground, shape = RoundedCornerShape(24.dp),
+        border = if (current) androidx.compose.foundation.BorderStroke(1.dp, Purple) else null, modifier = Modifier.fillMaxWidth()
         .testTag("network-row-${pkg.userId}:${pkg.packageName}")
         .semantics { contentDescription = networkAppDescription(pkg) }
         .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select app")

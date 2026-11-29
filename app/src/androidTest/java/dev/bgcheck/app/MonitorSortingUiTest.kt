@@ -56,13 +56,13 @@ class MonitorSortingUiTest {
     }
 
     private fun chooseSort(id: String, option: String, inSheet: Boolean = false) {
-        if (!inSheet) compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("$id-sort"))
+        if (!inSheet) compose.scrollPaneTo("monitor-list", hasTestTag("$id-sort"))
         compose.onNodeWithTag("$id-sort").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText(option).assertIsDisplayed().performClick()
     }
 
     private fun reverse(id: String, inSheet: Boolean = false) {
-        if (!inSheet) compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("$id-direction"))
+        if (!inSheet) compose.scrollPaneTo("monitor-list", hasTestTag("$id-direction"))
         compose.onNodeWithTag("$id-direction").performScrollTo().assertIsDisplayed().performClick()
     }
 
@@ -71,7 +71,7 @@ class MonitorSortingUiTest {
     }
 
     private fun assertOrder(first: String, second: String, inSheet: Boolean = false) {
-        if (!inSheet) compose.onNodeWithTag("monitor-list").performScrollToNode(hasText(second))
+        if (!inSheet) compose.scrollPaneTo("monitor-list", hasText(second))
         compose.onNodeWithText(second).performScrollTo()
         if (!inSheet) {
             val list = compose.onNodeWithTag("monitor-list")
@@ -89,10 +89,10 @@ class MonitorSortingUiTest {
 
     @Test fun processSortAndDirectionKeepSearchAndAppFilter() {
         show()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).performTextInput("worker")
         compose.onNode(hasSetTextAction()).performImeAction()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("App processes"))
+        compose.scrollPaneTo("monitor-list", hasText("App processes"))
         compose.onNodeWithText("App processes").performScrollTo().performClick().assertIsSelected()
         chooseSort("process", "Name")
         assertOrder("Alpha worker", "Beta worker")
@@ -100,9 +100,9 @@ class MonitorSortingUiTest {
         assertOrder("Beta worker", "Alpha worker")
         compose.onNodeWithText("Native worker").assertDoesNotExist()
         compose.onNodeWithText("Idle process").assertDoesNotExist()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).assertTextContains("worker")
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("App processes"))
+        compose.scrollPaneTo("monitor-list", hasText("App processes"))
         compose.onNodeWithText("App processes").assertIsSelected()
     }
 
@@ -117,11 +117,11 @@ class MonitorSortingUiTest {
         reverse("energy")
         assertOrder("Alpha app", "Beta app")
         mode("Live processes")
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("process-sort"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("process-sort"))
         compose.onNodeWithTag("process-sort").assertTextContains("PID", substring = true)
         compose.onNodeWithTag("process-direction").assertTextContains("Descending", substring = true)
         mode("Battery use")
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("energy-sort"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("energy-sort"))
         compose.onNodeWithTag("energy-sort").assertTextContains("CPU time", substring = true)
         compose.onNodeWithTag("energy-direction").assertTextContains("Ascending", substring = true)
     }
@@ -129,7 +129,7 @@ class MonitorSortingUiTest {
     @Test fun componentsCanSortByDisplayedNameAndReverse() {
         show()
         mode("Battery use")
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Device components"))
+        compose.scrollPaneTo("monitor-list", hasText("Device components"))
         compose.onNodeWithText("Device components").performClick()
         assertOrder("Screen", "CPU")
         chooseSort("component", "Name")
@@ -140,7 +140,7 @@ class MonitorSortingUiTest {
 
     @Test fun sharedUidRelatedAppsCanSortByPackageInEitherDirection() {
         show(sharedUid = true)
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Alpha worker"))
+        compose.scrollPaneTo("monitor-list", hasText("Alpha worker"))
         compose.onNodeWithText("Alpha worker").performClick()
         assertOrder("Open Alpha app", "Open Beta app", inSheet = true)
         chooseSort("related-apps", "Package", inSheet = true)
@@ -149,7 +149,7 @@ class MonitorSortingUiTest {
         assertOrder("Open Alpha app", "Open Beta app", inSheet = true)
         compose.onNodeWithContentDescription("Close Process details").performScrollTo().performClick()
         mode("Battery use")
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Alpha app, Beta app"))
+        compose.scrollPaneTo("monitor-list", hasText("Alpha app, Beta app"))
         compose.onNodeWithText("Alpha app, Beta app").performClick()
         assertOrder("Open Alpha app", "Open Beta app", inSheet = true)
         reverse("related-apps", inSheet = true)
@@ -157,23 +157,23 @@ class MonitorSortingUiTest {
     }
     @Test fun modesPreserveIndependentSearchAndScroll() {
         show()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).performTextInput("worker")
         compose.onNode(hasSetTextAction()).performImeAction()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Beta worker"))
+        compose.scrollPaneTo("monitor-list", hasText("Beta worker"))
         val livePosition = compose.onNodeWithText("Beta worker").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
 
         mode("Battery use")
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).performTextInput("Alpha")
         compose.onNode(hasSetTextAction()).performImeAction()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Alpha app"))
+        compose.scrollPaneTo("monitor-list", hasText("Alpha app"))
         val batteryPosition = compose.onNodeWithText("Alpha app").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
 
         mode("Live processes")
         val restoredLivePosition = compose.onNodeWithText("Beta worker").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertTrue("Live scroll position must survive mode changes: $livePosition → $restoredLivePosition", kotlin.math.abs(livePosition - restoredLivePosition) < 2f)
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).assertTextContains("worker")
         mode("Live processes")
         compose.onNode(hasSetTextAction()).assertTextContains("worker")
@@ -181,7 +181,7 @@ class MonitorSortingUiTest {
         mode("Battery use")
         val restoredBatteryPosition = compose.onNodeWithText("Alpha app").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertTrue("Battery scroll position must survive mode changes: $batteryPosition → $restoredBatteryPosition", kotlin.math.abs(batteryPosition - restoredBatteryPosition) < 2f)
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).assertTextContains("Alpha")
     }
 
@@ -198,7 +198,7 @@ class MonitorSortingUiTest {
         show(access = AccessState.NOT_RUNNING, resources = null, energySnapshot = null)
         mode("Battery use")
         compose.onNodeWithText("Battery flow").assertIsDisplayed()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Set up access"))
+        compose.scrollPaneTo("monitor-list", hasText("Set up access"))
         compose.onNodeWithText("Set up access").assertIsDisplayed()
         compose.onNodeWithText("Android battery estimates").assertDoesNotExist()
         compose.onNodeWithTag("energy-sort").assertDoesNotExist()
@@ -206,7 +206,7 @@ class MonitorSortingUiTest {
 
     @Test fun initialProcessSampleHidesSearchUntilReadingsExist() {
         show(resources = null, energySnapshot = null, resourceLoading = true)
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Reading processes…"))
+        compose.scrollPaneTo("monitor-list", hasText("Reading processes…"))
         compose.onNodeWithText("Reading processes…").assertIsDisplayed()
         compose.onNodeWithText("Whole device").assertDoesNotExist()
         compose.onNodeWithTag("process-sort").assertDoesNotExist()

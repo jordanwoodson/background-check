@@ -78,9 +78,9 @@ class WorkProfileUiTest {
                 )
             }
         }
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasTestTag("overview-profile-10"))
+        compose.scrollPaneTo("overview-list", hasTestTag("overview-profile-10"))
         compose.onNodeWithTag("overview-profile-10").performClick()
-        compose.onNodeWithTag("overview-list").performScrollToNode(hasTestTag("history-record-change-10"))
+        compose.scrollPaneTo("overview-list", hasTestTag("history-record-change-10"))
         compose.onNodeWithTag("history-record-change-0").assertDoesNotExist()
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("history-record-change-10"))).performClick()
         compose.runOnIdle { assertEquals(null, restored) }
@@ -143,22 +143,22 @@ class WorkProfileUiTest {
                     onSelectApp = {}, onAccess = {})
             }
         }
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Profiles and scope"))
+        compose.scrollPaneTo("monitor-list", hasText("Profiles and scope"))
         compose.onNodeWithText("Profiles and scope").performClick()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("monitor-profile-10"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("monitor-profile-10"))
         compose.onNodeWithTag("monitor-profile-10").performClick()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("process-row-42"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("process-row-42"))
         compose.onNodeWithTag("process-row-42").assertExists()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("process-row-43"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("process-row-43"))
         compose.onNodeWithTag("process-row-43").assertExists()
         compose.onNodeWithTag("process-row-41").assertDoesNotExist()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("CPU · all cores"))
+        compose.scrollPaneTo("monitor-list", hasText("CPU · all cores"))
         compose.onNodeWithText("57.0%").assertExists()
         compose.onNodeWithText("Battery use", substring = false).performClick()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("energy-row-${workApp.uid}"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("energy-row-${workApp.uid}"))
         compose.onNodeWithTag("energy-row-${workApp.uid}").assertExists()
         compose.onNodeWithTag("energy-row-${personalApp.uid}").assertDoesNotExist()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("Estimated total"))
+        compose.scrollPaneTo("monitor-list", hasText("Estimated total"))
         compose.onNodeWithText("19.00 mAh").assertExists()
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.*
@@ -34,12 +35,11 @@ import dev.bgcheck.network.domain.model.InternetRecommendations
 internal fun NetworkAppSheet(pkg: NetworkPackage, mainApp: AppEntry?, profileName: String,
     backend: FirewallBackendType?, blockingContext: BlockingContext, granular: Boolean, limited: Boolean,
     hasCellular: Boolean, onDismiss: () -> Unit, onSettings: () -> Unit, onOpenAppSettings: () -> Unit,
-    onAppDetails: (AppEntry) -> Unit, onChange: (NetworkControl, Boolean) -> Unit) {
+    onAppDetails: (AppEntry) -> Unit, onChange: (NetworkControl, Boolean) -> Unit, pane: Boolean = false) {
     val context = LocalContext.current
     val recommendation = rememberInternetRecommendation(pkg)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ink,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("network-sheet")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+    DetailSheetOrPane("network-sheet", pane, onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(if (pane) panePadding(Pane.SECONDARY, top = 16.dp, bottom = 28.dp) else PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppIcon(pkg.packageName, userId = pkg.userId, userSerial = pkg.userSerial)
@@ -48,6 +48,8 @@ internal fun NetworkAppSheet(pkg: NetworkPackage, mainApp: AppEntry?, profileNam
                     Text("$profileName · User ${pkg.userId}", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = onOpenAppSettings, modifier = Modifier.testTag("network-app-settings")) { Icon(Icons.Rounded.Settings, "Android app settings") }
+                // A sheet is swiped away; a pane beside the fold needs its own way out.
+                if (pane) IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Close network rules", tint = Muted) }
             }
             Text(pkg.packageName, color = Cyan, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Copy package name") {

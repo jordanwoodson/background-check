@@ -3,6 +3,7 @@ package dev.bgcheck.app.ui.network
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,12 +18,14 @@ import dev.bgcheck.network.domain.model.NetworkPackage
 @Composable
 internal fun NetworkBatchSheet(packages: List<NetworkPackage>, granular: Boolean, limited: Boolean,
     hasCellular: Boolean, iptables: Boolean, onDismiss: () -> Unit,
-    onChange: (NetworkControl, Boolean) -> Unit, onAllowAll: () -> Unit, onBlockAll: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ink,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("network-batch-sheet")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+    onChange: (NetworkControl, Boolean) -> Unit, onAllowAll: () -> Unit, onBlockAll: () -> Unit, pane: Boolean = false) {
+    DetailSheetOrPane("network-batch-sheet", pane, onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(if (pane) panePadding(Pane.SECONDARY, top = 16.dp, bottom = 28.dp) else PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Rules for ${packages.size} selected apps", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Rules for ${packages.size} selected apps", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                if (pane) IconButton(onClick = onDismiss) { Icon(androidx.compose.material.icons.Icons.Rounded.Close, "Close rules", tint = Muted) }
+            }
             Text(networkBatchStatus(packages), color = Muted)
             val appDescription = "${packages.size} selected apps, ${packages.map(::networkProfileLabel).distinct().joinToString()}"
             val controls = if (granular) listOf(NetworkControl.WIFI, NetworkControl.MOBILE) +

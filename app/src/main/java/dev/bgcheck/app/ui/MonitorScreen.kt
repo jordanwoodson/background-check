@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -102,6 +104,8 @@ internal fun MonitorScreen(
     var energyQuery by rememberSaveable { mutableStateOf("") }
     val liveListState = rememberLazyListState()
     val energyListState = rememberLazyListState()
+    val liveDetailListState = rememberLazyListState()
+    val energyDetailListState = rememberLazyListState()
     val modeState = rememberSaveableStateHolder()
     var filter by rememberEnumPreference("monitor.filter", MonitorProcessFilter.ALL)
     var sort by rememberEnumPreference("monitor.sort", ProcessSort.CPU)
@@ -156,17 +160,288 @@ internal fun MonitorScreen(
         }
     }
     val displayedMode = mode
-    Column(Modifier.fillMaxSize()) {
+    val twoPane = LocalFoldSpec.current.twoPane
+    // Device readings and controls. Unfolded, these stay on the left of the fold.
+    val summaryItems: LazyListScope.() -> Unit = {
+        item(key = "monitor-heading") {
+            Text("Resource monitor", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+        }
+        if (ready && displayedMode == MonitorMode.LIVE && hasResourceReadings) {
+            state.resources?.let { resources ->
+                item(key = "whole-device") {
+                    ResourceCard("Whole device") {
+                        ResourceValue("CPU · all cores", percent(resources.cpuPercent), accent = true)
+                        ResourceValue("RAM available", memoryLabel(resources.memory?.availableKb), accent = true)
+                        SourceNote("Sample ${resourceTimeLabel(resources.capturedAt)}" + if (state.monitorPaused) " · Paused" else "")
+                        Disclosure("Device readings", "CPU cores, RAM and swap") {
+                            ResourceValue("CPU cores", resources.cpuCoreCount?.toString() ?: "Unavailable")
+                            ResourceValue("RAM total", memoryLabel(resources.memory?.totalKb))
+                            ResourceValue("Swap used", resources.memory?.let { memoryLabel((it.swapTotalKb - it.swapFreeKb).coerceAtLeast(0)) } ?: "Unavailable")
+                            ResourceValue("Swap total", memoryLabel(resources.memory?.swapTotalKb))
+                            SourceNote("Device CPU is 0–100% of all cores. Available RAM includes memory Android can reclaim. Swap can include compressed RAM (zram).")
+                        }
+                    }
+                }
+            }
+        }
+        if (displayedMode == MonitorMode.ENERGY) {
+            item(key = "battery-flow") { BatteryFlowCard(state.battery) }
+            item(key = "battery-comparison") {
+                BatteryComparisonPanel(state.batteryComparison, state.batteryComparisonLoading,
+                    state.access == AccessState.READY && !state.busy, profileId,
+                    onStartComparison, onCompareBattery, onClearComparison)
+            }
+        }
+        if (!ready || displayedMode == MonitorMode.ENERGY) {
+            item(key = "profile-filters") { profileControls() }
+        }
+        if (!ready) {
+            item(key = "monitor-access") { MonitorAccessCard(state.access, onAccess) }
+        } else if (displayedMode == MonitorMode.LIVE) {
+            item(key = "sampling") {
+                ResourceCard("Live sampling") {
+                    FlowRow(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusPill(when {
+                            state.resourceLoading -> "Sampling…"
+                            state.resources == null -> "Waiting for sample"
+                            !hasResourceReadings -> "Readings unavailable"
+                            state.monitorPaused -> "Paused"
+                            state.monitoring -> "Live"
+                            else -> "Snapshot"
+                        }, hasResourceReadings && state.monitoring && !state.monitorPaused)
+                        Text("${state.monitorIntervalMs / 1000}s interval", style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(vertical = 6.dp))
+                    }
+                    if (largeText) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onSetPaused(!state.monitorPaused) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) {
+                                Text(if (state.monitorPaused) "Resume" else "Pause")
+                            }
+                            OutlinedButton(onClick = onRefreshResources, enabled = !state.resourceLoading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) { Text("Refresh now") }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onSetPaused(!state.monitorPaused) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) {
+                                Text(if (state.monitorPaused) "Resume" else "Pause")
+                            }
+                            OutlinedButton(onClick = onRefreshResources, enabled = !state.resourceLoading, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) { Text("Refresh now") }
+                        }
+                    }
+                    SourceNote(state.resources?.let { "Last sample ${resourceTimeLabel(it.capturedAt)}" } ?: "No sample yet")
+                    Box(Modifier.fillMaxWidth().height(4.dp)) {
+                        if (state.resourceLoading) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Sampling resources" })
+                    }
+                }
+            }
+            state.resources?.let { resources ->
+                item(key = "resource-trends") { ResourceTrends(state.resourceHistory, resources.memory?.totalKb, initiallyExpanded = twoPane) }
+                if (resources.warnings.isNotEmpty()) {
+                    item(key = "resource-warnings") { InfoCard("Some live readings are unavailable", resources.warnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
+                }
+            }
+            item(key = "profile-filters") { profileControls() }
+            item(key = "sampling-options") {
+                Disclosure("Sampling options") {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(3_000L, 5_000L, 10_000L).forEach { interval ->
+                            FilterChip(selected = state.monitorIntervalMs == interval, onClick = { onSetInterval(interval) },
+                                modifier = Modifier.heightIn(min = 48.dp), label = { Text("${interval / 1000} seconds") })
+                        }
+                    }
+                    SourceNote("Only samples while this screen is open and the app is in the foreground. Faster sampling adds monitoring overhead.")
+                    state.resources?.let { SourceNote("CPU interval ${durationLabel(it.sampleDurationMs)}") }
+                }
+            }
+        } else {
+            item(key = "battery-estimates") {
+                ResourceCard("Android battery estimates") {
+                    OutlinedButton(onClick = onRefreshEnergy, enabled = !state.energyLoading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) { Text("Refresh battery estimates") }
+                    Box(Modifier.fillMaxWidth().height(4.dp)) {
+                        if (state.energyLoading) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Reading battery estimates" })
+                    }
+                    state.energy?.let { snapshot ->
+                        ResourceValue("Estimated total", mahLabel(snapshot.estimatedTotalMah), accent = true)
+                        ResourceValue("Time on battery", durationLabel(snapshot.batteryRealtimeMs))
+                        SourceNote("Whole-device battery statistics sampled ${resourceTimeLabel(snapshot.capturedAt)}")
+                        Disclosure("About these estimates", "Cumulative Android battery history") {
+                            ResourceValue("History begins", snapshot.startClockTimeMs?.let { dateTimeLabel(it) } ?: "Unavailable")
+                            SourceNote("Cumulative estimates from Android’s current battery history, not instantaneous power. Each UID is counted once. History can reset after charging or a system reset. Missing readings mean unavailable, not zero.")
+                        }
+                    } ?: SourceNote(if (state.energyLoading) "Reading Android’s battery history…" else "Refresh to read Android’s battery history.")
+                }
+            }
+            state.energy?.let { snapshot ->
+                if (snapshot.warnings.isNotEmpty()) {
+                    item(key = "energy-warnings") { InfoCard("Some battery readings are unavailable", snapshot.warnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
+                }
+                item(key = "battery-components") {
+                    Disclosure("Device components", if (components.isEmpty()) "No component estimates in this sample" else "${components.size} component estimates") {
+                        if (components.isNotEmpty()) {
+                            SortControls("component", ComponentSort.entries, componentSort, componentDirection,
+                                onSort = { componentSort = it }, onDirection = { componentDirection = it })
+                            components.forEach { ResourceValue(powerComponentLabel(it.name), mahLabel(it.estimatedMah)) }
+                        } else SourceNote("Device component estimates are unavailable in this sample.")
+                        SourceNote("System component estimates overlap the UID breakdown; do not add the two lists together.")
+                    }
+                }
+            }
+        }
+    }
+    // The long, searchable list. Unfolded, it scrolls on its own to the right of the fold.
+    val listItems: LazyListScope.() -> Unit = {
+        if (ready && displayedMode == MonitorMode.LIVE) {
+            if (state.resources?.processesKnown != true) {
+                item(key = "process-unavailable") {
+                    InfoCard(if (state.resourceLoading) "Reading processes…" else "Process list unavailable",
+                        if (state.resourceLoading) "The first sample takes a moment." else "Use Refresh now to try again. Android or the device vendor may restrict some readings.", Icons.Rounded.Info)
+                }
+            } else if (state.resources.processes.isEmpty()) {
+                item(key = "process-empty") { InfoCard("No processes observed", "No shell-visible processes were returned. Use Refresh now to take another sample.", Icons.Rounded.Info) }
+            } else {
+                item(key = "process-search") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Processes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                        OutlinedTextField(value = processQuery, onValueChange = { processQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            label = { Text("Search processes") }, supportingText = { Text("Name, command, app, PID or UID") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            trailingIcon = { if (processQuery.isNotEmpty()) IconButton(onClick = { processQuery = "" }) { Icon(Icons.Rounded.Close, "Clear process search") } })
+                    }
+                }
+                item(key = "process-filters") {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MonitorProcessFilter.entries.forEach { item -> FilterChip(selected = filter == item, onClick = { filter = item },
+                            modifier = Modifier.heightIn(min = 48.dp), label = { Text(item.label) }) }
+                    }
+                }
+                item(key = "process-sort") {
+                    SortControls("process", ProcessSort.entries, sort, processDirection,
+                        onSort = { sort = it }, onDirection = { processDirection = it })
+                }
+                item(key = "process-explanation") {
+                    Disclosure("${processes.size} shown · ${state.resources.processes.size} sampled", "How to read process values") {
+                        SourceNote("App processes match an installed non-system app UID; other processes appear under System / native. CPU: one core = 100%. RSS includes shared memory; do not add it as private app usage.")
+                    }
+                }
+                if (processes.isEmpty()) {
+                    item(key = "process-no-match") {
+                        InfoCard("No matching processes", "Try another search or reset the process filter.", Icons.Rounded.Search)
+                        TextButton(onClick = { processQuery = ""; filter = MonitorProcessFilter.ALL; profileId = ALL_PROFILES }) { Text("Reset search and filter") }
+                    }
+                }
+                items(processes, key = { "process-${it.pid}" }) { process ->
+                    ProcessRow(process, appsByUid[process.uid].orEmpty(), sort, profile = profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000),
+                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
+                        onClick = { focusManager.clearFocus(); selectedProcess = process; selectedAt = state.resources.capturedAt })
+                }
+            }
+        } else if (ready) {
+            state.energy?.let { snapshot ->
+                if (snapshot.uids.isEmpty()) {
+                    item(key = "energy-unavailable") { InfoCard("UID battery estimates unavailable", "No per-UID estimates were returned. Try refreshing; some Android builds do not expose these statistics.", Icons.Rounded.Info) }
+                } else {
+                    item(key = "energy-search") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Battery use by UID", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                            OutlinedTextField(value = energyQuery, onValueChange = { energyQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                                label = { Text("Search battery use") }, supportingText = { Text("App, package or UID") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                trailingIcon = { if (energyQuery.isNotEmpty()) IconButton(onClick = { energyQuery = "" }) { Icon(Icons.Rounded.Close, "Clear battery search") } })
+                            SourceNote("Select a UID for CPU time, traffic, wakelocks and related apps.")
+                        }
+                    }
+                    item(key = "energy-sort") {
+                        SortControls("energy", EnergySort.entries, energySort, energyDirection,
+                            onSort = { energySort = it }, onDirection = { energyDirection = it })
+                    }
+                    if (energy.isEmpty()) {
+                        item(key = "energy-no-match") {
+                            InfoCard("No matching UIDs", "Try another app, package or UID.", Icons.Rounded.Search)
+                            TextButton(onClick = { energyQuery = "" }) { Text("Clear battery search") }
+                        }
+                    }
+                    items(energy, key = { "energy-${it.uid}" }) { item ->
+                        val packages = appsByUid[item.uid].orEmpty()
+                        Surface(onClick = { focusManager.clearFocus(); selectedEnergy = item; selectedEnergyAt = snapshot.capturedAt },
+                            modifier = Modifier.testTag("energy-row-${item.uid}").animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
+                            color = Panel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(uidTitle(item.uid, packages), style = MaterialTheme.typography.titleMedium)
+                                ProfileLabel(profiles.firstOrNull { it.userId == item.uid / 100000 } ?: AndroidProfile(item.uid / 100000))
+                                Text(mahLabel(item.estimatedMah), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = ReadingFont), color = Cyan)
+                                SourceNote("UID ${item.uid}${if (packages.size > 1) " · Shared by ${packages.size} apps" else ""}", technical = true)
+                                SourceNote("CPU ${durationLabel(item.cpuTimeMs)} · Wakelock ${durationLabel(item.wakelockMs)}")
+                                when (energySort) {
+                                    EnergySort.RECEIVED -> ResourceValue("Network received", bytesLabel(item.networkRxBytes))
+                                    EnergySort.SENT -> ResourceValue("Network sent", bytesLabel(item.networkTxBytes))
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val hasList = ready && (displayedMode == MonitorMode.LIVE || state.energy != null)
+    val modeChips: @Composable () -> Unit = {
         Surface(color = Ink) {
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth().padding(panePadding(if (twoPane) Pane.PRIMARY else Pane.SINGLE, top = if (twoPane) 8.dp else 0.dp, bottom = 0.dp)), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MonitorMode.entries.forEach { item ->
-                    FilterChip(selected = mode == item, onClick = { focusManager.clearFocus(); mode = item },
+                    FilterChip(selected = mode == item, onClick = { focusManager.clearFocus(); selectedProcess = null; selectedEnergy = null; mode = item },
                         modifier = Modifier.heightIn(min = 48.dp), label = { Text(item.label) })
                 }
             }
         }
-        // Give each mode a distinct lazy layout as well as a saved scroll position.
-        // This prevents item anchoring or placement animations leaking between lists.
+    }
+    val process = selectedProcess
+    val uidEnergy = selectedEnergy
+    val detail: (@Composable () -> Unit)? = when {
+        process != null -> { {
+            ProcessDetailSheet(process, selectedAt, appsByUid[process.uid].orEmpty(), profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000), relatedSort, relatedDirection, pane = twoPane,
+                onRelatedSort = { relatedSort = it }, onRelatedDirection = { relatedDirection = it }, onDismiss = { selectedProcess = null }, onSelect = { selectedProcess = null; onSelectApp(it) })
+        } }
+        uidEnergy != null -> { {
+            EnergyDetailSheet(uidEnergy, selectedEnergyAt, appsByUid[uidEnergy.uid].orEmpty(), profiles.firstOrNull { it.userId == uidEnergy.uid / 100000 } ?: AndroidProfile(uidEnergy.uid / 100000), relatedSort, relatedDirection, pane = twoPane,
+                onRelatedSort = { relatedSort = it }, onRelatedDirection = { relatedDirection = it }, onDismiss = { selectedEnergy = null }, onSelect = { selectedEnergy = null; onSelectApp(it) })
+        } }
+        else -> null
+    }
+    // Give each mode a distinct lazy layout as well as a saved scroll position.
+    // This prevents item anchoring or placement animations leaking between lists.
+    if (twoPane) Panes(
+        primary = {
+            Column(Modifier.fillMaxSize()) {
+                modeChips()
+                key(displayedMode) {
+                    modeState.SaveableStateProvider(displayedMode.name) {
+                        LazyColumn(
+                            state = if (displayedMode == MonitorMode.LIVE) liveListState else energyListState,
+                            modifier = Modifier.weight(1f).testTag("monitor-list"),
+                            contentPadding = panePadding(Pane.PRIMARY), verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { summaryItems() }
+                    }
+                }
+            }
+        },
+        secondary = {
+            when {
+                detail != null -> detail()
+                !hasList -> PanePlaceholder(Icons.Rounded.Info,
+                    if (displayedMode == MonitorMode.LIVE) "Processes appear here" else "Battery use by app appears here",
+                    if (!ready) "Connect Shizuku to list processes and per-app battery use beside the device readings."
+                    else "Refresh battery estimates to list each app’s share beside the device totals.")
+                else -> key(displayedMode) {
+                    modeState.SaveableStateProvider("${displayedMode.name}-list") {
+                        LazyColumn(
+                            state = if (displayedMode == MonitorMode.LIVE) liveDetailListState else energyDetailListState,
+                            modifier = Modifier.fillMaxSize().testTag("monitor-list-secondary"),
+                            contentPadding = panePadding(Pane.SECONDARY), verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { listItems() }
+                    }
+                }
+            }
+        },
+    ) else Column(Modifier.fillMaxSize()) {
+        modeChips()
         key(displayedMode) {
             modeState.SaveableStateProvider(displayedMode.name) {
                 LazyColumn(
@@ -174,228 +449,11 @@ internal fun MonitorScreen(
                     modifier = Modifier.weight(1f).testTag("monitor-list"),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item(key = "monitor-heading") {
-                        Text("Resource monitor", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
-                    }
-                    if (ready && displayedMode == MonitorMode.LIVE && hasResourceReadings) {
-                        state.resources?.let { resources ->
-                            item(key = "whole-device") {
-                                ResourceCard("Whole device") {
-                                    ResourceValue("CPU · all cores", percent(resources.cpuPercent), accent = true)
-                                    ResourceValue("RAM available", memoryLabel(resources.memory?.availableKb), accent = true)
-                                    SourceNote("Sample ${resourceTimeLabel(resources.capturedAt)}" + if (state.monitorPaused) " · Paused" else "")
-                                    Disclosure("Device readings", "CPU cores, RAM and swap") {
-                                        ResourceValue("CPU cores", resources.cpuCoreCount?.toString() ?: "Unavailable")
-                                        ResourceValue("RAM total", memoryLabel(resources.memory?.totalKb))
-                                        ResourceValue("Swap used", resources.memory?.let { memoryLabel((it.swapTotalKb - it.swapFreeKb).coerceAtLeast(0)) } ?: "Unavailable")
-                                        ResourceValue("Swap total", memoryLabel(resources.memory?.swapTotalKb))
-                                        SourceNote("Device CPU is 0–100% of all cores. Available RAM includes memory Android can reclaim. Swap can include compressed RAM (zram).")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (displayedMode == MonitorMode.ENERGY) {
-                        item(key = "battery-flow") { BatteryFlowCard(state.battery) }
-                        item(key = "battery-comparison") {
-                            BatteryComparisonPanel(state.batteryComparison, state.batteryComparisonLoading,
-                                state.access == AccessState.READY && !state.busy, profileId,
-                                onStartComparison, onCompareBattery, onClearComparison)
-                        }
-                    }
-                    if (!ready || displayedMode == MonitorMode.ENERGY) {
-                        item(key = "profile-filters") { profileControls() }
-                    }
-                    if (!ready) {
-                        item(key = "monitor-access") { MonitorAccessCard(state.access, onAccess) }
-                    } else if (displayedMode == MonitorMode.LIVE) {
-                        item(key = "sampling") {
-                            ResourceCard("Live sampling") {
-                                FlowRow(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    StatusPill(when {
-                                        state.resourceLoading -> "Sampling…"
-                                        state.resources == null -> "Waiting for sample"
-                                        !hasResourceReadings -> "Readings unavailable"
-                                        state.monitorPaused -> "Paused"
-                                        state.monitoring -> "Live"
-                                        else -> "Snapshot"
-                                    }, hasResourceReadings && state.monitoring && !state.monitorPaused)
-                                    Text("${state.monitorIntervalMs / 1000}s interval", style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(vertical = 6.dp))
-                                }
-                                if (largeText) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { onSetPaused(!state.monitorPaused) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) {
-                                            Text(if (state.monitorPaused) "Resume" else "Pause")
-                                        }
-                                        OutlinedButton(onClick = onRefreshResources, enabled = !state.resourceLoading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) { Text("Refresh now") }
-                                    }
-                                } else {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { onSetPaused(!state.monitorPaused) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) {
-                                            Text(if (state.monitorPaused) "Resume" else "Pause")
-                                        }
-                                        OutlinedButton(onClick = onRefreshResources, enabled = !state.resourceLoading, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) { Text("Refresh now") }
-                                    }
-                                }
-                                SourceNote(state.resources?.let { "Last sample ${resourceTimeLabel(it.capturedAt)}" } ?: "No sample yet")
-                                Box(Modifier.fillMaxWidth().height(4.dp)) {
-                                    if (state.resourceLoading) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Sampling resources" })
-                                }
-                            }
-                        }
-                        state.resources?.let { resources ->
-                            item(key = "resource-trends") { ResourceTrends(state.resourceHistory, resources.memory?.totalKb) }
-                            if (resources.warnings.isNotEmpty()) {
-                                item(key = "resource-warnings") { InfoCard("Some live readings are unavailable", resources.warnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
-                            }
-                        }
-                        item(key = "profile-filters") { profileControls() }
-                        item(key = "sampling-options") {
-                            Disclosure("Sampling options") {
-                                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(3_000L, 5_000L, 10_000L).forEach { interval ->
-                                        FilterChip(selected = state.monitorIntervalMs == interval, onClick = { onSetInterval(interval) },
-                                            modifier = Modifier.heightIn(min = 48.dp), label = { Text("${interval / 1000} seconds") })
-                                    }
-                                }
-                                SourceNote("Only samples while this screen is open and the app is in the foreground. Faster sampling adds monitoring overhead.")
-                                state.resources?.let { SourceNote("CPU interval ${durationLabel(it.sampleDurationMs)}") }
-                            }
-                        }
-                        if (state.resources?.processesKnown != true) {
-                            item(key = "process-unavailable") {
-                                InfoCard(if (state.resourceLoading) "Reading processes…" else "Process list unavailable",
-                                    if (state.resourceLoading) "The first sample takes a moment." else "Use Refresh now to try again. Android or the device vendor may restrict some readings.", Icons.Rounded.Info)
-                            }
-                        } else if (state.resources.processes.isEmpty()) {
-                            item(key = "process-empty") { InfoCard("No processes observed", "No shell-visible processes were returned. Use Refresh now to take another sample.", Icons.Rounded.Info) }
-                        } else {
-                            item(key = "process-search") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Processes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                                    OutlinedTextField(value = processQuery, onValueChange = { processQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                        label = { Text("Search processes") }, supportingText = { Text("Name, command, app, PID or UID") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                        trailingIcon = { if (processQuery.isNotEmpty()) IconButton(onClick = { processQuery = "" }) { Icon(Icons.Rounded.Close, "Clear process search") } })
-                                }
-                            }
-                            item(key = "process-filters") {
-                                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MonitorProcessFilter.entries.forEach { item -> FilterChip(selected = filter == item, onClick = { filter = item },
-                                        modifier = Modifier.heightIn(min = 48.dp), label = { Text(item.label) }) }
-                                }
-                            }
-                            item(key = "process-sort") {
-                                SortControls("process", ProcessSort.entries, sort, processDirection,
-                                    onSort = { sort = it }, onDirection = { processDirection = it })
-                            }
-                            item(key = "process-explanation") {
-                                Disclosure("${processes.size} shown · ${state.resources.processes.size} sampled", "How to read process values") {
-                                    SourceNote("App processes match an installed non-system app UID; other processes appear under System / native. CPU: one core = 100%. RSS includes shared memory; do not add it as private app usage.")
-                                }
-                            }
-                            if (processes.isEmpty()) {
-                                item(key = "process-no-match") {
-                                    InfoCard("No matching processes", "Try another search or reset the process filter.", Icons.Rounded.Search)
-                                    TextButton(onClick = { processQuery = ""; filter = MonitorProcessFilter.ALL; profileId = ALL_PROFILES }) { Text("Reset search and filter") }
-                                }
-                            }
-                            items(processes, key = { "process-${it.pid}" }) { process ->
-                                ProcessRow(process, appsByUid[process.uid].orEmpty(), sort, profile = profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000),
-                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
-                                    onClick = { focusManager.clearFocus(); selectedProcess = process; selectedAt = state.resources.capturedAt })
-                            }
-                        }
-                    } else {
-                        item(key = "battery-estimates") {
-                            ResourceCard("Android battery estimates") {
-                                OutlinedButton(onClick = onRefreshEnergy, enabled = !state.energyLoading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) { Text("Refresh battery estimates") }
-                                Box(Modifier.fillMaxWidth().height(4.dp)) {
-                                    if (state.energyLoading) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Reading battery estimates" })
-                                }
-                                state.energy?.let { snapshot ->
-                                    ResourceValue("Estimated total", mahLabel(snapshot.estimatedTotalMah), accent = true)
-                                    ResourceValue("Time on battery", durationLabel(snapshot.batteryRealtimeMs))
-                                    SourceNote("Whole-device battery statistics sampled ${resourceTimeLabel(snapshot.capturedAt)}")
-                                    Disclosure("About these estimates", "Cumulative Android battery history") {
-                                        ResourceValue("History begins", snapshot.startClockTimeMs?.let { dateTimeLabel(it) } ?: "Unavailable")
-                                        SourceNote("Cumulative estimates from Android’s current battery history, not instantaneous power. Each UID is counted once. History can reset after charging or a system reset. Missing readings mean unavailable, not zero.")
-                                    }
-                                } ?: SourceNote(if (state.energyLoading) "Reading Android’s battery history…" else "Refresh to read Android’s battery history.")
-                            }
-                        }
-                        state.energy?.let { snapshot ->
-                            if (snapshot.warnings.isNotEmpty()) {
-                                item(key = "energy-warnings") { InfoCard("Some battery readings are unavailable", snapshot.warnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
-                            }
-                            item(key = "battery-components") {
-                                Disclosure("Device components", if (components.isEmpty()) "No component estimates in this sample" else "${components.size} component estimates") {
-                                    if (components.isNotEmpty()) {
-                                        SortControls("component", ComponentSort.entries, componentSort, componentDirection,
-                                            onSort = { componentSort = it }, onDirection = { componentDirection = it })
-                                        components.forEach { ResourceValue(powerComponentLabel(it.name), mahLabel(it.estimatedMah)) }
-                                    } else SourceNote("Device component estimates are unavailable in this sample.")
-                                    SourceNote("System component estimates overlap the UID breakdown; do not add the two lists together.")
-                                }
-                            }
-                            if (snapshot.uids.isEmpty()) {
-                                item(key = "energy-unavailable") { InfoCard("UID battery estimates unavailable", "No per-UID estimates were returned. Try refreshing; some Android builds do not expose these statistics.", Icons.Rounded.Info) }
-                            } else {
-                                item(key = "energy-search") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Battery use by UID", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                                        OutlinedTextField(value = energyQuery, onValueChange = { energyQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                            label = { Text("Search battery use") }, supportingText = { Text("App, package or UID") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                            trailingIcon = { if (energyQuery.isNotEmpty()) IconButton(onClick = { energyQuery = "" }) { Icon(Icons.Rounded.Close, "Clear battery search") } })
-                                        SourceNote("Select a UID for CPU time, traffic, wakelocks and related apps.")
-                                    }
-                                }
-                                item(key = "energy-sort") {
-                                    SortControls("energy", EnergySort.entries, energySort, energyDirection,
-                                        onSort = { energySort = it }, onDirection = { energyDirection = it })
-                                }
-                                if (energy.isEmpty()) {
-                                    item(key = "energy-no-match") {
-                                        InfoCard("No matching UIDs", "Try another app, package or UID.", Icons.Rounded.Search)
-                                        TextButton(onClick = { energyQuery = "" }) { Text("Clear battery search") }
-                                    }
-                                }
-                                items(energy, key = { "energy-${it.uid}" }) { item ->
-                                    val packages = appsByUid[item.uid].orEmpty()
-                                    Surface(onClick = { focusManager.clearFocus(); selectedEnergy = item; selectedEnergyAt = snapshot.capturedAt },
-                                        modifier = Modifier.testTag("energy-row-${item.uid}").animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
-                                        color = Panel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
-                                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Text(uidTitle(item.uid, packages), style = MaterialTheme.typography.titleMedium)
-                                            ProfileLabel(profiles.firstOrNull { it.userId == item.uid / 100000 } ?: AndroidProfile(item.uid / 100000))
-                                            Text(mahLabel(item.estimatedMah), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = ReadingFont), color = Cyan)
-                                            SourceNote("UID ${item.uid}${if (packages.size > 1) " · Shared by ${packages.size} apps" else ""}", technical = true)
-                                            SourceNote("CPU ${durationLabel(item.cpuTimeMs)} · Wakelock ${durationLabel(item.wakelockMs)}")
-                                            when (energySort) {
-                                                EnergySort.RECEIVED -> ResourceValue("Network received", bytesLabel(item.networkRxBytes))
-                                                EnergySort.SENT -> ResourceValue("Network sent", bytesLabel(item.networkTxBytes))
-                                                else -> Unit
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                ) { summaryItems(); listItems() }
             }
         }
     }
-    selectedProcess?.let { process ->
-        ProcessDetailSheet(process, selectedAt, appsByUid[process.uid].orEmpty(), profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000), relatedSort, relatedDirection,
-            onRelatedSort = { relatedSort = it }, onRelatedDirection = { relatedDirection = it }, onDismiss = { selectedProcess = null }, onSelect = { selectedProcess = null; onSelectApp(it) })
-    }
-    selectedEnergy?.let { item ->
-        EnergyDetailSheet(item, selectedEnergyAt, appsByUid[item.uid].orEmpty(), profiles.firstOrNull { it.userId == item.uid / 100000 } ?: AndroidProfile(item.uid / 100000), relatedSort, relatedDirection,
-            onRelatedSort = { relatedSort = it }, onRelatedDirection = { relatedDirection = it }, onDismiss = { selectedEnergy = null }, onSelect = { selectedEnergy = null; onSelectApp(it) })
-    }
+    if (!twoPane) detail?.invoke()
 }
 
 @Composable
@@ -435,11 +493,11 @@ private fun ProcessRow(process: ProcessResource, apps: List<AppEntry>, sort: Pro
 @Composable
 private fun ProcessDetailSheet(
     process: ProcessResource, capturedAt: Long?, apps: List<AppEntry>, profile: AndroidProfile, relatedSort: AppSort,
-    relatedDirection: SortDirection, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
+    relatedDirection: SortDirection, pane: Boolean, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
     onDismiss: () -> Unit, onSelect: (AppEntry) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Ink) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    DetailSheetOrPane("process-detail", pane, onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(detailPadding(pane)), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             DetailSheetHeading("Process details", onDismiss)
             SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(process.name, style = MaterialTheme.typography.headlineMedium)
@@ -464,11 +522,11 @@ private fun ProcessDetailSheet(
 @Composable
 private fun EnergyDetailSheet(
     energy: UidEnergy, capturedAt: Long?, apps: List<AppEntry>, profile: AndroidProfile, relatedSort: AppSort,
-    relatedDirection: SortDirection, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
+    relatedDirection: SortDirection, pane: Boolean, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
     onDismiss: () -> Unit, onSelect: (AppEntry) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Ink) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    DetailSheetOrPane("energy-detail", pane, onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(detailPadding(pane)), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             DetailSheetHeading("UID battery details", onDismiss)
             Text(uidTitle(energy.uid, apps), style = MaterialTheme.typography.headlineMedium)
             ResourceValue("UID", energy.uid.toString())
@@ -484,6 +542,21 @@ private fun EnergyDetailSheet(
         }
     }
 }
+
+/** A bottom sheet on a single pane; beside the fold, the same content fills the secondary pane. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DetailSheetOrPane(tag: String, pane: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (pane) {
+        BackHandler(onBack = onDismiss)
+        DetailPaneSurface(tag, content)
+    } else ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Ink, modifier = Modifier.testTag(tag)) { content() }
+}
+
+@Composable
+internal fun detailPadding(pane: Boolean): PaddingValues =
+    if (pane) panePadding(Pane.SECONDARY, top = 10.dp, bottom = 30.dp) else PaddingValues(start = 22.dp, end = 22.dp, bottom = 30.dp)
 
 @Composable
 private fun DetailSheetHeading(title: String, onDismiss: () -> Unit) {

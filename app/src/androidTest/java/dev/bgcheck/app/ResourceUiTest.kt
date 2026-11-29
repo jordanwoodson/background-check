@@ -45,10 +45,10 @@ class ResourceUiTest {
         var selected: AppEntry? = null
         show(state(), onSelect = { selected = it })
         compose.onNodeWithText("Monitor").performClick()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasSetTextAction())
+        compose.scrollPaneTo("monitor-list", hasSetTextAction())
         compose.onNode(hasSetTextAction()).performTextInput("734")
         compose.onNode(hasSetTextAction()).performImeAction()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("fixture:worker"))
+        compose.scrollPaneTo("monitor-list", hasText("fixture:worker"))
         compose.onNodeWithText("other:worker").assertDoesNotExist()
         compose.onNodeWithText("fixture:worker").performClick()
         compose.onNodeWithText("/app/fixture --worker").assertExists()
@@ -59,9 +59,9 @@ class ResourceUiTest {
     @Test fun systemFilterKeepsNativeProcessesAndExcludesInstalledApps() {
         show(state())
         compose.onNodeWithText("Monitor").performClick()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("System / native"))
+        compose.scrollPaneTo("monitor-list", hasText("System / native"))
         compose.onNodeWithText("System / native").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("native-service"))
+        compose.scrollPaneTo("monitor-list", hasText("native-service"))
         compose.onNodeWithText("native-service").assertIsDisplayed()
         compose.onNodeWithText("fixture:worker").assertDoesNotExist()
     }
@@ -69,11 +69,11 @@ class ResourceUiTest {
     @Test fun pidSortOrdersProcessesNumerically() {
         show(state())
         compose.onNodeWithText("Monitor").performClick()
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasTestTag("process-sort"))
+        compose.scrollPaneTo("monitor-list", hasTestTag("process-sort"))
         compose.onNodeWithTag("process-sort").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("PID").assertIsDisplayed().performClick()
         compose.onNodeWithTag("process-sort").assertTextContains("PID", substring = true)
-        compose.onNodeWithTag("monitor-list").performScrollToNode(hasText("fixture:worker"))
+        compose.scrollPaneTo("monitor-list", hasText("fixture:worker"))
         compose.onNodeWithText("fixture:worker").performScrollTo()
         val first = compose.onNodeWithText("native-service").fetchSemanticsNode().boundsInRoot.top
         val second = compose.onNodeWithText("other:worker").fetchSemanticsNode().boundsInRoot.top

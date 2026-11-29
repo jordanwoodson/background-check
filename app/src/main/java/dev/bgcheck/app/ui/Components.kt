@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.toggleableState
@@ -137,7 +138,7 @@ internal fun InfoCard(title: String, message: String, icon: ImageVector, modifie
 internal fun AppRow(app: AppEntry, modifier: Modifier = Modifier, sort: AppSort = AppSort.NAME,
     onLongClick: (() -> Unit)? = null, selectionMode: Boolean = false, selected: Boolean = false,
     compact: Boolean = false, protectionLabel: String? = null,
-    selectionRefusal: String? = null, onClick: () -> Unit) {
+    selectionRefusal: String? = null, current: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Surface(modifier = modifier.testTag("app-row-${app.key}").alpha(if (selectionMode && selectionRefusal != null && !selected) 0.6f else 1f).clip(shape)
         .combinedClickable(role = if (selectionMode) Role.Checkbox else Role.Button, onClick = onClick,
@@ -146,9 +147,10 @@ internal fun AppRow(app: AppEntry, modifier: Modifier = Modifier, sort: AppSort 
             if (selectionMode) {
                 toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
                 selectionRefusal?.let { stateDescription = it }
-            }
+            } else if (current) this.selected = true
         },
-        color = Panel, shape = shape, border = if (selected) BorderStroke(1.dp, Purple) else null) {
+        // Beside the fold, the row whose details are open stays marked in the list.
+        color = if (current) PanelRaised else Panel, contentColor = Foreground, shape = shape, border = if (selected || current) BorderStroke(1.dp, Purple) else null) {
         Row(Modifier.fillMaxWidth().padding(if (compact) 10.dp else 14.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (selectionMode) Icon(if (selected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                 null, tint = if (selected) Purple else Muted, modifier = Modifier.size(24.dp))
