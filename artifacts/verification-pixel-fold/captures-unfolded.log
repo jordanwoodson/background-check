@@ -1,0 +1,10 @@
+Physical size: 2076x2152 Committed state: DeviceState{identifier=2, name='OPENED', app_accessible=true, cancel_when_requester_not_on_top=false} 
+
+dev.bgcheck.app.UiPolishCaptureTest:..............
+
+Time: 39.406
+
+OK (14 tests)
+
+
+28

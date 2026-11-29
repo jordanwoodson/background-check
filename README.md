@@ -55,6 +55,16 @@ Saved rules persist across restarts. Ordinary boot restoration happens after unl
 
 Overview, Apps, Network, Monitor and Access share an adaptive navigation dock; landscape uses a side rail. Use the **Network** tab for firewall rules and settings, or an app’s **Network access** section for its controls. App controls appear before **Package information**, which retains purpose, Cana guidance and related packages. Monitor brings whole-device CPU/RAM readings forward; expand **Profiles and scope** for profile selection and its limits. See the [2026 UI verification](docs/ux-2026-verification.md) for screenshots and checks.
 
+## Folded and unfolded on the Pixel 11 Pro Fold
+
+The app has a layout for each of the phone’s displays and follows the hinge as you open or close it, without restarting.
+
+- **Folded (cover display):** one pane with the navigation dock along the bottom edge. App details, Network rules and process details open as bottom sheets.
+- **Unfolded (inner display):** the dock becomes a rail on the left, and each screen splits into two panes that meet at the fold, so nothing is drawn across the crease. The list or status you are working from stays on the left; whatever you open appears on the right. Overview keeps device status beside active apps and change history, Monitor keeps device readings beside the process or battery list, and Network opens **Firewall settings** beside the app list. Choosing another page closes the open detail.
+- **Tabletop (unfolded, on its side and half open):** the same two panes stack above and below the hinge, with the dock on the lower half.
+
+Whatever is open moves with you: an app’s details open as a sheet on the cover display become the right-hand pane when you unfold, and return to a sheet when you fold. With display text larger than 130%, the inner display keeps one wide pane so lines stay readable. The split is taken from the fold Android reports for the window, so split-screen, other display sizes and other foldables follow the same rules. See the [Pixel 11 Pro Fold verification](docs/pixel-fold-verification.md) for screenshots and checks.
+
 ## Sorting lists
 
 Open **Filters** in Apps to choose profile, package type, process state and sorting. Other lists show sorting beside their content. Use each list’s **Sort by** menu to choose a field, then its **Ascending / Descending** button to reverse the order. Lists keep separate choices when you move between pages; changing a sort does not clear the list’s search or filters.

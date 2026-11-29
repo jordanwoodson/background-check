@@ -1,0 +1,118 @@
+
+dev.bgcheck.app.AppDetailSortingUiTest:.........
+dev.bgcheck.app.AppsRecommendationsUiTest:......
+dev.bgcheck.app.InspectionUiTest:....
+dev.bgcheck.app.MonitorSortingUiTest:.........
+dev.bgcheck.app.OverviewAppsSortingUiTest:....
+dev.bgcheck.app.PackageDescriptionsUiTest:...
+dev.bgcheck.app.ResourceUiTest:.....
+dev.bgcheck.app.SortRestorationUiTest:.
+dev.bgcheck.app.WorkProfileUiTest:.......
+dev.bgcheck.app.AccessUxTest:...
+Error in overviewWaitsForAccessChecksBeforeOfferingSetup(dev.bgcheck.app.AccessUxTest):
+java.lang.AssertionError: Failed to perform checkIsDisplayed check: Expected at most 1 node but found 2 nodes that satisfy (Text + InputText + EditableText contains 'Checking…' (ignoreCase: false))
+	at androidx.compose.ui.test.AndroidAssertions_androidKt.checkIsDisplayed(AndroidAssertions.android.kt:35)
+	at androidx.compose.ui.test.AssertionsKt.isDisplayed(Assertions.kt:351)
+	at androidx.compose.ui.test.AssertionsKt.assertIsDisplayed(Assertions.kt:33)
+	at dev.bgcheck.app.AccessUxTest.overviewWaitsForAccessChecksBeforeOfferingSetup(AccessUxTest.kt:97)
+....
+dev.bgcheck.app.UiFlowTest:
+Error in workSettingsShortcutOpensAndroidSettingsAsTheManagedUser(dev.bgcheck.app.UiFlowTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.UiFlowTest.workSettingsShortcutOpensAndroidSettingsAsTheManagedUser(UiFlowTest.kt:92)
+
+Error in searchConfirmRestrictAndUndoFixture(dev.bgcheck.app.UiFlowTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.UiFlowTest.searchConfirmRestrictAndUndoFixture(UiFlowTest.kt:24)
+
+dev.bgcheck.app.CompactNetworkUiTest:.
+Error in compactRowsRetainDetailsControlsAndSelectionWhenChangingDensity(dev.bgcheck.app.CompactNetworkUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.NetworkTestActionsKt.awaitNetworkNode(NetworkTestActions.kt:62)
+	at dev.bgcheck.app.CompactNetworkUiTest.compactRowsRetainDetailsControlsAndSelectionWhenChangingDensity(CompactNetworkUiTest.kt:92)
+.
+dev.bgcheck.app.NetworkUiTest:....
+Error in appShortcutClearsConflictingFiltersAndAllScreensOpen(dev.bgcheck.app.NetworkUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.NetworkTestActionsKt.awaitNetworkNode(NetworkTestActions.kt:62)
+	at dev.bgcheck.app.NetworkUiTest.appShortcutClearsConflictingFiltersAndAllScreensOpen(NetworkUiTest.kt:83)
+..
+dev.bgcheck.app.NetworkRecommendationsUiTest:.....
+dev.bgcheck.app.MonitorLifecycleTest:
+Error in pauseManualRefreshAndBackgroundLifecycleControlSampling(dev.bgcheck.app.MonitorLifecycleTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.MonitorLifecycleTest.pauseManualRefreshAndBackgroundLifecycleControlSampling(MonitorLifecycleTest.kt:65)
+
+Error in backgroundingDuringRefreshDoesNotStartNewAppDiagnostics(dev.bgcheck.app.MonitorLifecycleTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.MonitorLifecycleTest.backgroundingDuringRefreshDoesNotStartNewAppDiagnostics(MonitorLifecycleTest.kt:46)
+
+Error in energyRefreshUpdatesBatteryFlowWithoutResumingPausedMonitor(dev.bgcheck.app.MonitorLifecycleTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.MonitorLifecycleTest.energyRefreshUpdatesBatteryFlowWithoutResumingPausedMonitor(MonitorLifecycleTest.kt:25)
+
+
+Time: 414.386
+There were 8 failures:
+1) overviewWaitsForAccessChecksBeforeOfferingSetup(dev.bgcheck.app.AccessUxTest)
+java.lang.AssertionError: Failed to perform checkIsDisplayed check: Expected at most 1 node but found 2 nodes that satisfy (Text + InputText + EditableText contains 'Checking…' (ignoreCase: false))
+	at androidx.compose.ui.test.AndroidAssertions_androidKt.checkIsDisplayed(AndroidAssertions.android.kt:35)
+	at androidx.compose.ui.test.AssertionsKt.isDisplayed(Assertions.kt:351)
+	at androidx.compose.ui.test.AssertionsKt.assertIsDisplayed(Assertions.kt:33)
+	at dev.bgcheck.app.AccessUxTest.overviewWaitsForAccessChecksBeforeOfferingSetup(AccessUxTest.kt:97)
+2) workSettingsShortcutOpensAndroidSettingsAsTheManagedUser(dev.bgcheck.app.UiFlowTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.UiFlowTest.workSettingsShortcutOpensAndroidSettingsAsTheManagedUser(UiFlowTest.kt:92)
+3) searchConfirmRestrictAndUndoFixture(dev.bgcheck.app.UiFlowTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.UiFlowTest.searchConfirmRestrictAndUndoFixture(UiFlowTest.kt:24)
+4) compactRowsRetainDetailsControlsAndSelectionWhenChangingDensity(dev.bgcheck.app.CompactNetworkUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.NetworkTestActionsKt.awaitNetworkNode(NetworkTestActions.kt:62)
+	at dev.bgcheck.app.CompactNetworkUiTest.compactRowsRetainDetailsControlsAndSelectionWhenChangingDensity(CompactNetworkUiTest.kt:92)
+5) appShortcutClearsConflictingFiltersAndAllScreensOpen(dev.bgcheck.app.NetworkUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.NetworkTestActionsKt.awaitNetworkNode(NetworkTestActions.kt:62)
+	at dev.bgcheck.app.NetworkUiTest.appShortcutClearsConflictingFiltersAndAllScreensOpen(NetworkUiTest.kt:83)
+6) pauseManualRefreshAndBackgroundLifecycleControlSampling(dev.bgcheck.app.MonitorLifecycleTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.MonitorLifecycleTest.pauseManualRefreshAndBackgroundLifecycleControlSampling(MonitorLifecycleTest.kt:65)
+7) backgroundingDuringRefreshDoesNotStartNewAppDiagnostics(dev.bgcheck.app.MonitorLifecycleTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.MonitorLifecycleTest.backgroundingDuringRefreshDoesNotStartNewAppDiagnostics(MonitorLifecycleTest.kt:46)
+8) energyRefreshUpdatesBatteryFlowWithoutResumingPausedMonitor(dev.bgcheck.app.MonitorLifecycleTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 30000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:887)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:482)
+	at dev.bgcheck.app.MonitorLifecycleTest.energyRefreshUpdatesBatteryFlowWithoutResumingPausedMonitor(MonitorLifecycleTest.kt:25)
+
+FAILURES!!!
+Tests run: 76,  Failures: 8
+
+
