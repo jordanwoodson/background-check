@@ -64,18 +64,23 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bgcheck.app.data.AccessState
+import dev.bgcheck.app.data.ActivityPosture
 import dev.bgcheck.app.data.AndroidProfile
 import dev.bgcheck.app.data.AppEntry
+import dev.bgcheck.app.data.AppPosture
 import dev.bgcheck.app.data.AppSort
 import dev.bgcheck.app.data.ComponentSort
 import dev.bgcheck.app.data.EnergySort
 import dev.bgcheck.app.data.ListSorting
+import dev.bgcheck.app.data.NetworkPosture
+import dev.bgcheck.app.data.PostureTone
 import dev.bgcheck.app.data.ProcessSort
 import dev.bgcheck.app.data.SortDirection
 import dev.bgcheck.app.data.powerComponentLabel
 import dev.bgcheck.app.data.ProcessResource
 import dev.bgcheck.app.data.UiState
 import dev.bgcheck.app.data.UidEnergy
+import dev.bgcheck.network.domain.model.FirewallRule
 
 private enum class MonitorMode(val label: String) { LIVE("Live processes"), ENERGY("Battery use") }
 private enum class MonitorProcessFilter(val label: String) { ALL("All"), APPS("App processes"), SYSTEM("System / native") }
@@ -191,7 +196,8 @@ internal fun MonitorScreen(
             item(key = "battery-comparison") {
                 BatteryComparisonPanel(state.batteryComparison, state.batteryComparisonLoading,
                     state.access == AccessState.READY && !state.busy, effectiveProfileId, showProfiles,
-                    onStartComparison, onCompareBattery, onClearComparison)
+                    onStartComparison, onCompareBattery, onClearComparison,
+                    changes = state.changes, networkChanges = state.networkChanges)
             }
         }
         if (showProfiles && (!ready || displayedMode == MonitorMode.ENERGY)) {
@@ -330,8 +336,12 @@ internal fun MonitorScreen(
                     }
                 }
                 items(processes, key = { "process-${it.pid}" }) { process ->
-                    ProcessRow(process, appsByUid[process.uid].orEmpty(), sort, profile = profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000),
-                        showProfile = showProfiles,
+                    val pkgs = appsByUid[process.uid].orEmpty()
+                    val badges = remember(pkgs, state.firewallRules, state.protection.active, state.defaultBlockAll) {
+                        uidPostureBadges(pkgs, state.firewallRules, state.protection.active, state.defaultBlockAll)
+                    }
+                    ProcessRow(process, pkgs, sort, profile = profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000),
+                        showProfile = showProfiles, badges = badges,
                         modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
                         onClick = { focusManager.clearFocus(); selectedProcess = process; selectedAt = state.resources.capturedAt })
                 }
@@ -363,6 +373,9 @@ internal fun MonitorScreen(
                     }
                     items(energy, key = { "energy-${it.uid}" }) { item ->
                         val packages = appsByUid[item.uid].orEmpty()
+                        val badges = remember(packages, state.firewallRules, state.protection.active, state.defaultBlockAll) {
+                            uidPostureBadges(packages, state.firewallRules, state.protection.active, state.defaultBlockAll)
+                        }
                         Surface(onClick = { focusManager.clearFocus(); selectedEnergy = item; selectedEnergyAt = snapshot.capturedAt },
                             modifier = Modifier.testTag("energy-row-${item.uid}").animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
                             color = Panel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
@@ -370,6 +383,11 @@ internal fun MonitorScreen(
                                 Text(uidTitle(item.uid, packages), style = MaterialTheme.typography.titleMedium)
                                 if (showProfiles) ProfileLabel(profiles.firstOrNull { it.userId == item.uid / 100000 } ?: AndroidProfile(item.uid / 100000))
                                 Text(mahLabel(item.estimatedMah), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = ReadingFont), color = Cyan)
+                                if (badges.isNotEmpty()) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        badges.forEach { (label, tone) -> PosturePill(label, tone) }
+                                    }
+                                }
                                 SourceNote("UID ${item.uid}${if (packages.size > 1) " · Shared by ${packages.size} apps" else ""}", technical = true)
                                 SourceNote("CPU ${durationLabel(item.cpuTimeMs)} · Wakelock ${durationLabel(item.wakelockMs)}")
                                 when (energySort) {
@@ -477,12 +495,18 @@ private fun MonitorAccessCard(access: AccessState, onAccess: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProcessRow(process: ProcessResource, apps: List<AppEntry>, sort: ProcessSort, profile: AndroidProfile, showProfile: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ProcessRow(process: ProcessResource, apps: List<AppEntry>, sort: ProcessSort, profile: AndroidProfile, showProfile: Boolean = true, badges: List<Pair<String, PostureTone>> = emptyList(), modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = onClick, modifier = modifier.testTag("process-row-${process.pid}"), color = Panel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(process.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (showProfile) ProfileLabel(profile)
+            if (badges.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    badges.forEach { (label, tone) -> PosturePill(label, tone) }
+                }
+            }
             SourceNote("PID ${process.pid} · UID ${process.uid} · ${process.state}", technical = true)
             if (apps.isNotEmpty()) SourceNote(apps.joinToString { it.label } + if (apps.size > 1) " · Shared UID" else "")
             ResourceValue("CPU", percent(process.cpuPercent), accent = true)
@@ -596,4 +620,27 @@ private fun uidTitle(uid: Int, apps: List<AppEntry>): String = when {
     apps.isEmpty() -> "UID $uid · system or unmatched"
     apps.size == 1 -> apps.first().label
     else -> apps.joinToString { it.label }
+}
+
+private fun uidPostureBadges(
+    packages: List<AppEntry>,
+    firewallRules: Map<String, FirewallRule>,
+    firewallActive: Boolean,
+    defaultBlockAll: Boolean,
+): List<Pair<String, PostureTone>> {
+    if (packages.isEmpty()) return emptyList()
+    val result = mutableListOf<Pair<String, PostureTone>>()
+    if (packages.any { it.dozeExempt == true }) result += "Doze-exempt" to PostureTone.WARN
+    val postures = packages.map { app ->
+        AppPosture.resolveNetwork(app.installed, firewallRules[app.key], firewallActive, defaultBlockAll)
+    }
+    when {
+        postures.any { it == NetworkPosture.OFFLINE } -> result += "Offline" to PostureTone.BLOCKED
+        postures.any { it == NetworkPosture.WIFI_ONLY } -> result += "Wi-Fi only" to PostureTone.WARN
+        postures.any { it == NetworkPosture.MOBILE_ONLY } -> result += "Mobile only" to PostureTone.WARN
+        postures.any { it == NetworkPosture.PARTIAL } -> result += "Partial block" to PostureTone.WARN
+        postures.any { it == NetworkPosture.SAVED_OFFLINE } -> result += "Rule: Offline" to PostureTone.MUTED
+    }
+    if (packages.all { !it.enabled }) result += "Disabled" to PostureTone.WARN
+    return result
 }

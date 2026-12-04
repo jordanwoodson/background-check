@@ -36,8 +36,8 @@ import dev.bgcheck.network.presentation.viewmodel.FirewallViewModel
 import dev.bgcheck.network.presentation.viewmodel.SettingsViewModel
 
 @Composable
-internal fun AppDetailNetwork(app: AppEntry, onNetwork: () -> Unit, onSeeInNetwork: () -> Unit,
-    onSettings: () -> Unit, onMessage: (String) -> Unit) {
+internal fun AppDetailNetwork(app: AppEntry, onNetwork: () -> Unit, onSettings: () -> Unit,
+    onMessage: (String) -> Unit, showAdvice: Boolean = true) {
     val context = LocalContext.current
     val application = context.applicationContext as Application
     val deps = (application as De1984Application).dependencies
@@ -73,15 +73,14 @@ internal fun AppDetailNetwork(app: AppEntry, onNetwork: () -> Unit, onSeeInNetwo
             Text(warning, style = MaterialTheme.typography.bodySmall, color = Orange)
             TextButton(onClick = onNetwork) { Text("Go to Network") }
         }
-        InternetAdviceCard(recommendation)
+        if (showAdvice) InternetAdviceCard(recommendation)
         if (pkg != null && (!pkg.permissionsKnown || pkg.hasInternetPermission)) {
             if (!state.isFirewallEnabled && warning == null) {
                 Text("The firewall is off. These rules apply when you turn it on.", style = MaterialTheme.typography.bodySmall, color = Muted)
-                TextButton(onClick = onNetwork) { Text("Go to Network") }
+                TextButton(onClick = onNetwork) { Text("Open firewall") }
             }
             NetworkAccessControls(pkg, backend, state.blockingContext, granular, limited, hasCellular,
                 onChange = { control, blocked -> model.applyNetworkControl(pkg, control, blocked) }, onSettings = onSettings)
         }
-        if (app.installed) TextButton(onClick = onSeeInNetwork) { Text("See in Network") }
     }
 }

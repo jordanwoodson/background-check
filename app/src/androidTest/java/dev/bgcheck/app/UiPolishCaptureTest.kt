@@ -141,7 +141,7 @@ class UiPolishCaptureTest {
 
     @Test fun captureAuthorizedAccess() {
         show()
-        compose.onNodeWithText("Access").performClick()
+        compose.onNodeWithTag("nav-access").performClick()
         capture("12-access-connected")
         val details = hasText(if (baseline) "Wireless debugging settings" else "Review settings, make changes and restore them.")
         scrollListTo("access-list", details)
@@ -195,7 +195,7 @@ class UiPolishCaptureTest {
 
     @Test fun captureDisconnectedAccess() {
         show(disconnectedState())
-        compose.onNodeWithText("Access").performClick()
+        compose.onNodeWithTag("nav-access").performClick()
         capture("22-access-disconnected")
         if (!baseline) {
             scrollListTo("access-list", "Connection help")

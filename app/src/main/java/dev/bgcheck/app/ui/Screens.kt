@@ -124,8 +124,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bgcheck.app.data.AccessState
+import dev.bgcheck.app.data.AppDetailFocus
 import dev.bgcheck.app.data.AppEntry
+import dev.bgcheck.app.data.AppPosture
+import dev.bgcheck.app.data.AppsCheckupFilter
+import dev.bgcheck.app.data.CheckupSummary
 import dev.bgcheck.app.data.PackageType
+import dev.bgcheck.app.data.PostureTone
 import dev.bgcheck.app.data.matchesPackage
 import dev.bgcheck.app.data.AppSort
 import dev.bgcheck.app.data.BatteryInfo
@@ -140,6 +145,7 @@ import dev.bgcheck.app.data.ProcessState
 import dev.bgcheck.app.data.SortDirection
 import dev.bgcheck.app.data.UiState
 import dev.bgcheck.app.data.PackageProtection
+import androidx.compose.material.icons.rounded.ChevronRight
 import dev.bgcheck.network.domain.model.PackageCriticality
 import dev.bgcheck.network.utils.CompactListPreferences
 import dev.bgcheck.network.utils.NetworkList
@@ -154,7 +160,7 @@ private enum class Page(val label: String, val icon: ImageVector) {
     APPS("Apps", Icons.Rounded.Apps),
     NETWORK("Network", Icons.Rounded.Shield),
     MONITOR("Monitor", Icons.Rounded.Memory),
-    ACCESS("Access", Icons.Rounded.Key),
+    ACCESS("Settings", Icons.Rounded.Tune),
 }
 
 internal fun largeFontNavigationColumns(labelWidths: List<Int>, availableWidth: Int, horizontalPadding: Int): Int =
@@ -166,6 +172,7 @@ fun BackgroundCheckApp(
     onRefresh: () -> Unit,
     onConnect: () -> Unit,
     onSelect: (AppEntry) -> Unit,
+    onSelectWithFocus: (AppEntry, AppDetailFocus) -> Unit = { app, _ -> onSelect(app) },
     onDismissDetail: () -> Unit,
     onAction: (ControlAction) -> Unit,
     onUndo: (ChangeRecord) -> Unit,
@@ -194,11 +201,19 @@ fun BackgroundCheckApp(
 ) {
     var page by rememberEnumPreference("overview.page", Page.OVERVIEW)
     var localNetworkRequest by rememberSaveable(stateSaver = networkRequestSaver) { mutableStateOf<NetworkRequest?>(null) }
+    var pendingCheckupFilter by rememberSaveable { mutableStateOf<AppsCheckupFilter?>(null) }
+    var pendingPackageType by rememberSaveable { mutableStateOf<PackageType?>(null) }
     fun openNetwork(app: AppEntry?) {
         onOpenNetwork(app)
         onDismissDetail()
         localNetworkRequest = NetworkRequest(NetworkDestination.OPEN, app?.packageName, app?.userId ?: android.os.Process.myUid() / 100000)
         page = Page.NETWORK
+    }
+    fun openAppsCheckup(filter: AppsCheckupFilter, type: PackageType) {
+        onDismissDetail()
+        pendingCheckupFilter = filter
+        pendingPackageType = type
+        page = Page.APPS
     }
     LaunchedEffect(networkRequest) { if (networkRequest != null) { onDismissDetail(); page = Page.NETWORK } }
     DisposableEffect(page == Page.NETWORK) {
@@ -313,16 +328,24 @@ fun BackgroundCheckApp(
                 ) { currentPage ->
                     pageState.SaveableStateProvider(currentPage.name) {
                         when (currentPage) {
-                            Page.OVERVIEW -> OverviewScreen(state, onAccess = { page = Page.ACCESS }, onApps = { page = Page.APPS }, onSelect = onSelect, onUndo = onUndo,
+                            Page.OVERVIEW -> OverviewScreen(state, onAccess = { page = Page.ACCESS }, onApps = { page = Page.APPS },
+                                onOpenCheckup = ::openAppsCheckup, onSelect = onSelect, onUndo = onUndo,
                                 onOpenNetwork = { openNetwork(null) }, onUndoNetwork = onUndoNetwork, onExportChanges = onExportChanges)
-                            Page.APPS -> AppsScreen(state, onSelect, onAccess = { page = Page.ACCESS }, onRefresh = onRefresh, snackbar = snackbar)
+                            Page.APPS -> AppsScreen(state, onSelect, onAccess = { page = Page.ACCESS }, onRefresh = onRefresh, snackbar = snackbar,
+                                pendingCheckup = pendingCheckupFilter, pendingType = pendingPackageType,
+                                onPendingHandled = { pendingCheckupFilter = null; pendingPackageType = null })
                             Page.NETWORK -> NetworkScreen(state, snackbar, networkRequest ?: localNetworkRequest,
                                 onRequestHandled = { localNetworkRequest = null; onNetworkRequestHandled() },
                                 onStartFirewall = onStartFirewall, onEnableVpn = onEnableVpn,
-                                onOpenAppSettings = onOpenAppSettings, onAppDetails = onSelect)
+                                onOpenAppSettings = onOpenAppSettings, onAppDetails = onSelectWithFocus,
+                                onDismissAppDetail = onDismissDetail)
                             Page.MONITOR -> MonitorScreen(state, onRefreshResources, onRefreshEnergy, onSetMonitorPaused, onSetMonitorInterval, onSelect, onAccess = { page = Page.ACCESS },
                                 onStartComparison = onStartComparison, onCompareBattery = onCompareBattery, onClearComparison = onClearComparison)
-                            Page.ACCESS -> AccessScreen(state, onConnect, onOpenShizuku, onOpenWirelessSettings)
+                            Page.ACCESS -> AccessScreen(state, onConnect, onOpenShizuku, onOpenWirelessSettings,
+                                onOpenFirewallSettings = {
+                                    localNetworkRequest = NetworkRequest(NetworkDestination.SETTINGS)
+                                    page = Page.NETWORK
+                                })
                         }
                     }
                 }
@@ -333,12 +356,14 @@ fun BackgroundCheckApp(
             AppDetailSheet(state, app, onDismissDetail, onAction, onOpenAppSettings,
                 onConnect = { onDismissDetail(); page = Page.ACCESS }, onForceStop = onForceStop,
                 onRetry = { onClearMessage(); onRefresh() }, onSelectPackage = onSelect,
-                onGoToNetwork = { openNetwork(null) }, onSeeInNetwork = { openNetwork(app) },
+                onGoToNetwork = { openNetwork(null) },
                 onFirewallSettings = {
                     onDismissDetail()
                     localNetworkRequest = NetworkRequest(NetworkDestination.SETTINGS)
                     page = Page.NETWORK
-                }, onTogglePin = onTogglePin)
+                },
+                onAppSettingsTab = { onDismissDetail(); page = Page.ACCESS },
+                onTogglePin = onTogglePin)
         }
     }
         }
@@ -397,7 +422,9 @@ private fun FoldRail(page: Page, state: UiState, onNavigate: (Page) -> Unit, onR
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> Unit, onSelect: (AppEntry) -> Unit, onUndo: (ChangeRecord) -> Unit,
+private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> Unit,
+    onOpenCheckup: (AppsCheckupFilter, PackageType) -> Unit,
+    onSelect: (AppEntry) -> Unit, onUndo: (ChangeRecord) -> Unit,
     onOpenNetwork: () -> Unit, onUndoNetwork: (String) -> Unit, onExportChanges: () -> Unit) {
     var profileId by rememberIntPreference("overview.profile", ALL_PROFILES)
     val showProfiles = state.showWorkProfiles
@@ -407,6 +434,10 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
     }
     val effectiveProfileId = if (showProfiles) profileId else android.os.Process.myUid() / 100000
     val scopedApps = state.apps.filter { effectiveProfileId == ALL_PROFILES || it.userId == effectiveProfileId }
+    val energyByUid = remember(state.energy) { state.energy?.uids.orEmpty().associateBy { it.uid } }
+    val checkup = remember(scopedApps, state.firewallRules, state.protection.active, state.defaultBlockAll, state.energy) {
+        CheckupSummary.build(scopedApps, state.firewallRules, state.protection.active, state.defaultBlockAll, state.energy)
+    }
     var showAllChanges by rememberSaveable { mutableStateOf(false) }
     var activeSort by rememberEnumPreference("overview.activeSort", AppSort.NAME)
     var activeDirection by rememberEnumPreference("overview.activeDirection", SortDirection.ASCENDING)
@@ -418,8 +449,8 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
     val services = scopedApps.count { it.processState == ProcessState.SERVICE }
     val background = scopedApps.count { it.processState == ProcessState.BACKGROUND }
     val cached = scopedApps.count { it.processState == ProcessState.CACHED }
-    val activeApps = remember(scopedApps, activeSort, activeDirection) {
-        ListSorting.apps(scopedApps.filter { it.processState in setOf(ProcessState.FOREGROUND, ProcessState.SERVICE, ProcessState.BACKGROUND) }, activeSort, activeDirection).take(4)
+    val activeApps = remember(scopedApps, activeSort, activeDirection, energyByUid) {
+        ListSorting.apps(scopedApps.filter { it.processState in setOf(ProcessState.FOREGROUND, ProcessState.SERVICE, ProcessState.BACKGROUND) }, activeSort, activeDirection, energyByUid).take(4)
     }
     val changes = remember(state.changes, state.networkChanges, effectiveProfileId, historyQuery, historySort, historyDirection) {
         ChangeTimeline.entries(state.changes, state.networkChanges, effectiveProfileId, historyQuery, historySort, historyDirection)
@@ -443,10 +474,59 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
         item { BatteryCard(state.battery) }
         if (showProfiles) item { ProfileFilters("overview", profiles, profileId) { profileId = it } }
     }
+    val checkupSection: LazyListScope.() -> Unit = {
+        if (checkup.hasActionableItems) {
+            item { SectionHeading("Checkup", "Review apps worth tightening up") }
+            if (state.access == AccessState.READY && checkup.dozeExemptUserApps.isNotEmpty()) {
+                item {
+                    CheckupQueueCard(
+                        title = "Doze-exempt user apps",
+                        detail = "${checkup.dozeExemptUserApps.size} ${if (checkup.dozeExemptUserApps.size == 1) "app bypasses" else "apps bypass"} idle battery optimization",
+                        accent = Orange,
+                        tag = "checkup-doze-exempt",
+                        onClick = { onOpenCheckup(AppsCheckupFilter.DOZE_EXEMPT, PackageType.USER) },
+                    )
+                }
+            }
+            if (checkup.debloatCandidates.isNotEmpty()) {
+                item {
+                    CheckupQueueCard(
+                        title = "Debloat candidates",
+                        detail = "${checkup.debloatCandidates.size} installed ${if (checkup.debloatCandidates.size == 1) "package" else "packages"} rated Recommended by Cana",
+                        accent = Cyan,
+                        tag = "checkup-debloat",
+                        onClick = { onOpenCheckup(AppsCheckupFilter.DEBLOAT_RECOMMENDED, PackageType.ALL) },
+                    )
+                }
+            }
+            if (checkup.networkBlockCandidates.isNotEmpty()) {
+                item {
+                    CheckupQueueCard(
+                        title = "Consider blocking internet",
+                        detail = "${checkup.networkBlockCandidates.size} ${if (checkup.networkBlockCandidates.size == 1) "app" else "apps"} advised to block with no block rule yet",
+                        accent = Purple,
+                        tag = "checkup-network-block",
+                        onClick = { onOpenCheckup(AppsCheckupFilter.CONSIDER_BLOCKING, PackageType.ALL) },
+                    )
+                }
+            }
+            if (checkup.topBatteryApps.isNotEmpty()) {
+                item { SectionHeading("Top battery users", "Android cumulative UID estimates") }
+                items(checkup.topBatteryApps, key = { "top-battery-${it.app.key}" }) { culprit ->
+                    val posture = AppPosture.resolve(culprit.app, null, state.firewallRules[culprit.app.key], state.protection.active, state.defaultBlockAll, accessReady = state.access == AccessState.READY)
+                    AppRow(culprit.app, sort = AppSort.BATTERY, compact = true, posture = posture, energy = culprit.energy,
+                        current = state.isShowing(culprit.app), showProfile = showProfiles, onClick = { onSelect(culprit.app) })
+                }
+            }
+        }
+    }
     val pinned: LazyListScope.() -> Unit = {
         if (pinnedApps.isNotEmpty()) {
             item { SectionHeading("Pinned apps") }
-            items(pinnedApps, key = { "pinned-${it.key}" }) { app -> AppRow(app, current = state.isShowing(app), showProfile = showProfiles, onClick = { onSelect(app) }) }
+            items(pinnedApps, key = { "pinned-${it.key}" }) { app ->
+                val posture = AppPosture.resolve(app, null, state.firewallRules[app.key], state.protection.active, state.defaultBlockAll, accessReady = state.access == AccessState.READY)
+                AppRow(app, posture = posture, energy = energyByUid[app.uid], current = state.isShowing(app), showProfile = showProfiles, onClick = { onSelect(app) })
+            }
         }
     }
     val snapshot: LazyListScope.() -> Unit = {
@@ -493,7 +573,10 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
                 SortControls("active-apps", AppSort.entries, activeSort, activeDirection,
                     onSort = { activeSort = it }, onDirection = { activeDirection = it })
             }
-            items(activeApps, key = { "active-${it.key}" }) { AppRow(it, sort = activeSort, modifier = Modifier.animateItem(), current = state.isShowing(it), showProfile = showProfiles, onClick = { onSelect(it) }) }
+            items(activeApps, key = { "active-${it.key}" }) { app ->
+                val posture = AppPosture.resolve(app, null, state.firewallRules[app.key], state.protection.active, state.defaultBlockAll, accessReady = state.access == AccessState.READY)
+                AppRow(app, sort = activeSort, posture = posture, energy = energyByUid[app.uid], modifier = Modifier.animateItem(), current = state.isShowing(app), showProfile = showProfiles, onClick = { onSelect(app) })
+            }
         }
         item { SectionHeading("Your changes", "${changes.size} recorded") }
         item {
@@ -544,11 +627,35 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
         },
         secondary = {
             LazyColumn(state = activityState, modifier = Modifier.testTag("overview-list-secondary"), contentPadding = panePadding(Pane.SECONDARY, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                pinned(); activity()
+                checkupSection(); pinned(); activity()
             }
         },
     ) else LazyColumn(state = listState, modifier = Modifier.testTag("overview-list"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        intro(); pinned(); snapshot(); activity(); footer()
+        intro(); checkupSection(); pinned(); snapshot(); activity(); footer()
+    }
+}
+
+@Composable
+private fun CheckupQueueCard(title: String, detail: String, accent: Color, tag: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+        color = Panel,
+        shape = RoundedCornerShape(24.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Outline),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = Foreground)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -655,7 +762,8 @@ private fun HistoryCard(record: ChangeRecord, canUndo: Boolean, onUndo: (ChangeR
 private enum class ProcessFilter(val label: String) { ALL("Any process"), ACTIVE("Active"), CACHED("Cached"), NOT_OBSERVED("Not observed") }
 
 @Composable
-private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: () -> Unit, onRefresh: () -> Unit, snackbar: SnackbarHostState) {
+private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: () -> Unit, onRefresh: () -> Unit, snackbar: SnackbarHostState,
+    pendingCheckup: AppsCheckupFilter? = null, pendingType: PackageType? = null, onPendingHandled: () -> Unit = {}) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -671,23 +779,38 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
     var type by rememberEnumPreference("apps.type", PackageType.USER)
     var packageState by rememberAppsStateFilter()
     var protectionFilter by rememberEnumPreference("apps.protection", AppsProtectionFilter.ANY)
+    var checkupFilter by rememberEnumPreference("apps.checkup", AppsCheckupFilter.ANY)
     val protection by produceState<Map<String, PackageCriticality>?>(null) { value = PackageProtection.load(context) }
     var compact by rememberSaveable { mutableStateOf(CompactListPreferences.isCompact(context, NetworkList.PACKAGES)) }
     var process by rememberEnumPreference("apps.process", ProcessFilter.ALL)
     var sort by rememberEnumPreference("apps.sort", AppSort.NAME)
     var direction by rememberEnumPreference("apps.direction", SortDirection.ASCENDING)
+    LaunchedEffect(pendingCheckup, pendingType) {
+        if (pendingCheckup != null || pendingType != null) {
+            pendingCheckup?.let { checkupFilter = it }
+            pendingType?.let { type = it }
+            query = ""
+            packageState = AppsStateFilter.ANY
+            protectionFilter = AppsProtectionFilter.ANY
+            process = ProcessFilter.ALL
+            onPendingHandled()
+        }
+    }
     val effectiveProcess = if (state.access == AccessState.READY && type != PackageType.UNINSTALLED) process else ProcessFilter.ALL
-    val apps = remember(state.apps, state.uninstalledApps, effectiveProfileId, query, type, effectiveProcess, sort, direction, packageState, protectionFilter, protection) {
+    val energyByUid = remember(state.energy) { state.energy?.uids.orEmpty().associateBy { it.uid } }
+    val uidCounts = remember(state.apps) { state.apps.groupingBy { it.uid }.eachCount() }
+    val apps = remember(state.apps, state.uninstalledApps, effectiveProfileId, query, type, effectiveProcess, sort, direction, packageState, protectionFilter, protection, checkupFilter, state.firewallRules, state.defaultBlockAll, energyByUid, uidCounts) {
         ListSorting.apps((state.apps + state.uninstalledApps).filter { app ->
             (effectiveProfileId == ALL_PROFILES || app.userId == effectiveProfileId) && matchesPackage(app, type, query) &&
                 matchesAppsState(app, type, packageState) && matchesAppsProtection(protection?.get(app.packageName), protectionFilter) &&
+                CheckupSummary.matchesCheckupFilter(app, checkupFilter, state.firewallRules, state.defaultBlockAll, (uidCounts[app.uid] ?: 0) > 1) &&
                 when (effectiveProcess) {
                     ProcessFilter.ALL -> true
                     ProcessFilter.ACTIVE -> app.processState in setOf(ProcessState.FOREGROUND, ProcessState.SERVICE, ProcessState.BACKGROUND)
                     ProcessFilter.CACHED -> app.processState == ProcessState.CACHED
                     ProcessFilter.NOT_OBSERVED -> app.processState == ProcessState.NOT_RUNNING
                 }
-        }, sort, direction)
+        }, sort, direction, energyByUid)
     }
     val actions = rememberAppsPackageActions(state, apps, type, protection.orEmpty(), protection != null, snackbar, onRefresh)
     val twoPane = LocalFoldSpec.current.twoPane
@@ -726,8 +849,25 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
         }
         actions.privilegeMessage?.let { message -> item { AppsPrivilegeCard(message, onAccess) } }
         item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("apps-checkup-chips"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppsCheckupFilter.entries.forEach { item ->
+                    FilterChip(
+                        selected = checkupFilter == item,
+                        onClick = {
+                            checkupFilter = item
+                            if (item != AppsCheckupFilter.ANY && type == PackageType.UNINSTALLED) type = PackageType.ALL
+                        },
+                        label = { Text(item.label) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("apps-checkup-${item.name.lowercase()}"),
+                        colors = appFilterColors(),
+                    )
+                }
+            }
+        }
+        item {
             val summary = buildList {
                 add(type.label)
+                if (checkupFilter != AppsCheckupFilter.ANY) add(checkupFilter.label)
                 add(effectiveProcess.label)
                 if (type != PackageType.UNINSTALLED) add(packageState.label)
                 add("Protection: ${protectionFilter.label}")
@@ -803,15 +943,17 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                         else "Try another app name or reset your search and filters.", Icons.Rounded.Search)
                     if (actions.scanFailed) TextButton(onClick = actions.retry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
                     TextButton(onClick = { query = ""; type = PackageType.ALL; process = ProcessFilter.ALL; profileId = ALL_PROFILES;
-                        packageState = AppsStateFilter.ANY; protectionFilter = AppsProtectionFilter.ANY; focusManager.clearFocus() },
+                        packageState = AppsStateFilter.ANY; protectionFilter = AppsProtectionFilter.ANY; checkupFilter = AppsCheckupFilter.ANY; focusManager.clearFocus() },
                         modifier = Modifier.heightIn(min = 48.dp).testTag("apps-reset-filters")) { Text("Reset filters") }
                 }
             }
         } else {
             items(apps, key = { "${it.key}:${it.profile.serialNumber}" }) { app ->
                 val level = protection?.get(app.packageName)
+                val posture = AppPosture.resolve(app, null, state.firewallRules[app.key], state.protection.active, state.defaultBlockAll, accessReady = state.access == AccessState.READY)
                 AppRow(app, sort = sort, modifier = Modifier.animateItem(), compact = compact,
                     protectionLabel = level?.name?.lowercase()?.replaceFirstChar { it.titlecase() },
+                    posture = posture, energy = energyByUid[app.uid],
                     selectionMode = actions.selectionMode, selected = actions.selection.any { it == AppsSelection.from(app) },
                     selectionRefusal = actions.selectionRefusal(app), current = twoPane && state.isShowing(app),
                     showProfile = showProfiles,

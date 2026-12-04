@@ -49,35 +49,53 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.bgcheck.app.data.AccessState
+import dev.bgcheck.app.data.AppDetailFocus
 import dev.bgcheck.app.data.AppEntry
+import dev.bgcheck.app.data.AppPosture
+import dev.bgcheck.app.data.AppVerdict
+import dev.bgcheck.app.data.ContainmentPreset
 import dev.bgcheck.app.data.ControlAction
 import dev.bgcheck.app.data.ListSorting
+import dev.bgcheck.app.data.PackageProtection
+import dev.bgcheck.app.data.PresetPlan
 import dev.bgcheck.app.data.ProcessSort
 import dev.bgcheck.app.data.ServiceSort
 import dev.bgcheck.app.data.SortDirection
 import dev.bgcheck.app.data.UiState
 import dev.bgcheck.app.data.bucketLabel
+import dev.bgcheck.app.ui.network.InternetAdviceCard
+import dev.bgcheck.app.ui.network.NetworkControl
+import dev.bgcheck.app.ui.network.applyNetworkControl
+import dev.bgcheck.app.ui.network.firewallViewModelFactory
+import dev.bgcheck.app.ui.network.rememberInternetRecommendation
+import dev.bgcheck.app.ui.network.selectionRefusal
 import dev.bgcheck.app.ui.network.settingsViewModelFactory
+import dev.bgcheck.network.De1984Application
+import dev.bgcheck.network.domain.model.InternetRecommendations
+import dev.bgcheck.network.domain.model.PackageCriticality
+import dev.bgcheck.network.domain.model.PackageId
+import dev.bgcheck.network.presentation.viewmodel.FirewallViewModel
 import dev.bgcheck.network.presentation.viewmodel.SettingsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,8 +111,8 @@ internal fun AppDetailSheet(
     onRetry: () -> Unit = {},
     onSelectPackage: (AppEntry) -> Unit = {},
     onGoToNetwork: () -> Unit = {},
-    onSeeInNetwork: () -> Unit = {},
     onFirewallSettings: () -> Unit = {},
+    onAppSettingsTab: () -> Unit = onConnect,
     onTogglePin: (AppEntry) -> Unit = {},
 ) {
     val packagesModel = appDetailPackagesViewModel()
@@ -104,8 +122,13 @@ internal fun AppDetailSheet(
     val packageBusy = packageActions.pending != null
     val context = LocalContext.current
     val application = context.applicationContext as Application
+    val deps = (application as De1984Application).dependencies
+    val firewallModel: FirewallViewModel = viewModel(factory = remember(application) { firewallViewModelFactory(application) })
+    val firewallState by firewallModel.uiState.collectAsStateWithLifecycle()
+    val backend by deps.firewallManager.activeBackendType.collectAsStateWithLifecycle()
     val settingsModel: SettingsViewModel = viewModel(factory = remember(application) { settingsViewModelFactory(application) })
     val firewallSettings by settingsModel.uiState.collectAsStateWithLifecycle()
+    val protectionMap by produceState<Map<String, PackageCriticality>?>(null) { value = PackageProtection.load(context) }
     val windowHeight = LocalWindowInfo.current.containerSize.height
     val compactHeight = with(LocalDensity.current) { windowHeight.toDp() < 480.dp }
     val confirmationModifier = if (compactHeight) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier
@@ -119,6 +142,7 @@ internal fun AppDetailSheet(
             (it.userSerial == null || profile.serialNumber == null || it.userSerial == profile.serialNumber)
     }
     var confirmation by remember(app.key) { mutableStateOf<ControlAction?>(null) }
+    var presetConfirmation by remember(app.key) { mutableStateOf<PresetPlan?>(null) }
     var confirmForceStop by remember(app.key) { mutableStateOf(false) }
     // Keep the full result available after the global snackbar has timed out.
     var sheetMessage by rememberSaveable(app.key, app.profile.serialNumber) { mutableStateOf(state.message) }
@@ -169,9 +193,47 @@ internal fun AppDetailSheet(
     val backgroundKnown = policy?.backgroundMode != null && (!legacyRelevant || policy.legacyMode != null)
     val canChangeBackground = canChange && backgroundKnown && policy?.uidOverride == false
     val canChangeDoze = canChange && policy?.dozeExempt != null
+
+    val networkPkg = firewallState.let { firewallModel.enforcedPackage(PackageId(app.packageName, app.userId)) }
+        ?.takeIf { app.installed && it.uid == app.uid && it.userSerial == app.profile.serialNumber }
+    val internetRecommendation = if (networkPkg != null) rememberInternetRecommendation(networkPkg) else remember(app.packageName, app.installed, app.system, app.uid, sharedApps.size, app.enabled) {
+        InternetRecommendations.forPackage(app.packageName, app.system, installed = app.installed, uid = app.uid, sharedUid = sharedApps.size > 1, enabled = app.enabled)
+    }
+    val firewallRule = state.firewallRules[app.key]
+    val posture = remember(app, policy, firewallRule, state.protection.active, state.defaultBlockAll, networkPkg?.hasInternetPermission, ready) {
+        AppPosture.resolve(
+            app = app,
+            policy = policy,
+            rule = firewallRule,
+            firewallActive = state.protection.active,
+            defaultBlockAll = state.defaultBlockAll,
+            hasInternetPermission = networkPkg?.takeIf { it.permissionsKnown }?.hasInternetPermission,
+            accessReady = ready,
+        )
+    }
+    val verdict = remember(app, protectionMap, internetRecommendation) {
+        AppVerdict.build(app, protectionMap?.get(app.packageName), internetRecommendation)
+    }
+    val canChangeNetwork = networkPkg != null && (!networkPkg.permissionsKnown || networkPkg.hasInternetPermission) &&
+        selectionRefusal(networkPkg, backend, firewallState.blockingContext) == null
+    val networkFullyBlocked = networkPkg?.let { it.wifiBlocked && it.mobileBlocked }
+    val presetPlans = remember(app, policy, canChangeBackground, canChangeDoze, canChangeNetwork, networkFullyBlocked, state.protection.active) {
+        ContainmentPreset.entries.map { preset ->
+            PresetPlan.plan(
+                preset = preset,
+                app = app,
+                policy = policy,
+                canChangeBackground = canChangeBackground,
+                canChangeDoze = canChangeDoze,
+                canChangeNetwork = canChangeNetwork,
+                networkBlocked = networkFullyBlocked,
+                firewallActive = state.protection.active,
+            )
+        }
+    }
+
     val spec = LocalFoldSpec.current
-    // Folded, details rise from the bottom edge within reach of one thumb. Unfolded, they fill the
-    // pane to the right of the fold and the list stays in view; the same content serves both.
+    val focusNetwork = state.selectedFocus == AppDetailFocus.NETWORK
     val sideStart = if (spec.sideBySide) 12.dp else 22.dp
     val sideEnd = if (spec.sideBySide) 20.dp else 22.dp
     val detailScroll = key(app.key) { rememberScrollState() }
@@ -179,12 +241,17 @@ internal fun AppDetailSheet(
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(start = sideStart, end = sideEnd, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Eyebrow("APP DETAILS")
-                    val pinned = state.pins.any { it.matches(app) }
-                    TextButton(onClick = { onTogglePin(app) }, enabled = pinned || dev.bgcheck.app.data.PinnedApp.from(app) != null) {
-                        Text(if (pinned) "Unpin" else "Pin app")
+                    Eyebrow(if (focusNetwork) "APP & NETWORK" else "APP DETAILS")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val pinned = state.pins.any { it.matches(app) }
+                        TextButton(onClick = { onTogglePin(app) }, enabled = pinned || dev.bgcheck.app.data.PinnedApp.from(app) != null) {
+                            Text(if (pinned) "Unpin" else "Pin app")
+                        }
+                        IconButton(onClick = { onOpenAppSettings(app) }, modifier = Modifier.size(48.dp).testTag("network-app-settings")) {
+                            Icon(Icons.Rounded.Settings, "Android app settings", tint = Muted)
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, "Close app details", tint = Muted) }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, "Close app details", tint = Muted) }
                 }
                 if (state.detailLoading || state.busy || packageBusy) {
                     Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -219,18 +286,27 @@ internal fun AppDetailSheet(
                         Text((if (app.system) "System app" else "User app") + if (!app.installed) " · Uninstalled" else "", style = MaterialTheme.typography.labelMedium, color = Green)
                     }
                 }
+
+                AppPostureCard(posture)
+
+                AppVerdictCard(verdict) {
+                    Text(app.description.source.label, style = MaterialTheme.typography.bodySmall, color = Muted)
+                    PackageSources(app)
+                    CanaDebloatRecommendationCard(app)
+                    InternetAdviceCard(internetRecommendation)
+                    AssociatedPackages(state, app, onSelectPackage)
+                }
+
                 if (!profileAvailable) {
                     InfoCard("Profile unavailable", profile.unavailableReason ?: "Resume or unlock ${profile.name} before changing app settings.", Icons.Rounded.Lock, accent = Orange)
                 }
-                if (!ready || !app.installed) {
-                    PackageInformation(state, app, onSelectPackage, initiallyExpanded = !ready || !app.installed)
-                }
+
                 if (!app.installed) {
                     InfoCard("Uninstalled for this user", "Android still retains a record of this package. It may retain app data, be part of the system image, or be installed for another user. Live readings are unavailable. Review reinstall options below.", Icons.Rounded.Info)
-                    AppDetailNetwork(app, onGoToNetwork, onSeeInNetwork, onFirewallSettings, onMessage = { sheetMessage = it })
+                    AppDetailNetwork(app, onGoToNetwork, onFirewallSettings, onMessage = { sheetMessage = it }, showAdvice = false)
                     HorizontalDivider(color = Outline)
                     AppDetailPackage(app, profileAvailable, profile.unavailableReason, state.busy || packageBusy,
-                        onConnect, onFirewallSettings, onAction = { pkg, action -> sheetMessage = null; packageActionsModel.run(pkg, action) },
+                        onConnect, onAppSettingsTab, onAction = { pkg, action -> sheetMessage = null; packageActionsModel.run(pkg, action) },
                         firewallSettings.allowCriticalPackageUninstall, packagesModel, packageActions.revision, showProfile = showProfiles)
                     sheetMessage?.let { message ->
                         SelectionContainer { InfoCard("Update", message, Icons.Rounded.Info, accent = Green) }
@@ -242,6 +318,10 @@ internal fun AppDetailSheet(
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(17.dp))
                     }
                 } else {
+                    if (focusNetwork) {
+                        AppDetailNetwork(app, onGoToNetwork, onFirewallSettings, onMessage = { sheetMessage = it }, showAdvice = false)
+                        HorizontalDivider(color = Outline)
+                    }
                     if (!ready) {
                         val connecting = state.access in setOf(AccessState.CHECKING, AccessState.CONNECTING)
                         val accessTitle = when (state.access) {
@@ -255,8 +335,8 @@ internal fun AppDetailSheet(
                         val accessDescription = when (state.access) {
                             AccessState.CHECKING, AccessState.CONNECTING -> "App controls will be available once access is verified."
                             AccessState.NEEDS_PERMISSION -> "Shizuku is running. Allow Background Check to read and change app settings."
-                            AccessState.NOT_RUNNING -> "Open the access guide to start Shizuku, then return to this app."
-                            AccessState.ERROR -> "Review the connection in Access, or use Android app settings below."
+                            AccessState.NOT_RUNNING -> "Open Settings to start Shizuku, then return to this app."
+                            AccessState.ERROR -> "Review the connection in Settings, or use Android app settings below."
                             AccessState.READY -> "App controls are available."
                         }
                         InfoCard(accessTitle, accessDescription, Icons.Rounded.Lock, accent = Green)
@@ -279,6 +359,16 @@ internal fun AppDetailSheet(
                     if (app.system && app.protectedReason == null) {
                         InfoCard("Part of your phone’s software", "Changes to a system app can affect features elsewhere on your phone. Only adjust settings you recognize.", Icons.Rounded.WarningAmber, accent = Orange)
                     }
+
+                    if (presetPlans.any { it.available || it.alreadyMatched }) {
+                        ContainmentPresetsSection(
+                            plans = presetPlans,
+                            busy = state.busy || packageBusy || state.detailLoading,
+                            onSelectPreset = { presetConfirmation = it },
+                        )
+                        HorizontalDivider(color = Outline)
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                         Text("Background access", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                         Text("Control work while you’re away. Restrictions can delay notifications, syncing and scheduled tasks.", style = MaterialTheme.typography.bodyMedium, color = Muted)
@@ -308,8 +398,10 @@ internal fun AppDetailSheet(
                         PolicyChoice("Keep optimized", "Let Android pause activity while your phone is idle.", selected = policy?.dozeExempt == false, enabled = canChangeDoze && policy?.systemExempt == false, onClick = { confirmation = ControlAction.OPTIMIZE_DOZE })
                         PolicyChoice("Allow during Doze", "Let this app do more while the phone is idle.", selected = policy?.dozeExempt == true, enabled = canChangeDoze && policy?.systemExempt == false, onClick = { confirmation = ControlAction.EXEMPT_DOZE })
                     }
-                    HorizontalDivider(color = Outline)
-                    AppDetailNetwork(app, onGoToNetwork, onSeeInNetwork, onFirewallSettings, onMessage = { sheetMessage = it })
+                    if (!focusNetwork) {
+                        HorizontalDivider(color = Outline)
+                        AppDetailNetwork(app, onGoToNetwork, onFirewallSettings, onMessage = { sheetMessage = it }, showAdvice = false)
+                    }
                     HorizontalDivider(color = Outline)
                     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                         Text("Stop this app", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
@@ -319,7 +411,7 @@ internal fun AppDetailSheet(
                     }
                     HorizontalDivider(color = Outline)
                     AppDetailPackage(app, profileAvailable, profile.unavailableReason, state.busy || packageBusy,
-                        onConnect, onFirewallSettings, onAction = { pkg, action -> sheetMessage = null; packageActionsModel.run(pkg, action) },
+                        onConnect, onAppSettingsTab, onAction = { pkg, action -> sheetMessage = null; packageActionsModel.run(pkg, action) },
                         firewallSettings.allowCriticalPackageUninstall, packagesModel, packageActions.revision, showProfile = showProfiles)
                     policy?.takeIf { ready }?.let {
                         Text("Settings checked ${dateTimeLabel(it.capturedAt)}. Changes are read back before being reported as applied.", style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -333,11 +425,8 @@ internal fun AppDetailSheet(
                         Text("Open Android app settings", modifier = Modifier.weight(1f))
                         Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(17.dp))
                     }
-                    if (ready) {
-                        PackageInformation(state, app, onSelectPackage, initiallyExpanded = false)
-                    }
                     key(app.key) {
-                        Disclosure("Resource diagnostics", summary = "Processes, battery, memory and services") {
+                        Disclosure("Resource diagnostics", summary = "Processes, battery, traffic, memory and services") {
                             DetailValue("Process", if (ready) app.processState.label else "Access needed")
                             DetailValue("Standby group", if (ready) bucketLabel(policy?.standbyBucket ?: app.standbyBucket) else "Access needed")
                             SourceNote(when {
@@ -358,9 +447,10 @@ internal fun AppDetailSheet(
             }
         }
     }
+    val sheetTag = if (focusNetwork) "network-sheet" else "app-detail-pane"
     if (spec.twoPane) {
         BackHandler(onBack = onDismiss)
-        SecondaryPaneOverlay { DetailPaneSurface("app-detail-pane", body) }
+        SecondaryPaneOverlay { DetailPaneSurface(sheetTag, body) }
     } else ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -368,7 +458,50 @@ internal fun AppDetailSheet(
         contentColor = Foreground,
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        modifier = Modifier.testTag(sheetTag),
     ) { body() }
+
+    presetConfirmation?.let { plan ->
+        val stillAllowed = !state.busy && !packageBusy && !state.detailLoading && plan.available
+        AlertDialog(
+            modifier = confirmationModifier,
+            properties = confirmationProperties,
+            onDismissRequest = { presetConfirmation = null },
+            icon = if (compactHeight) null else { { Icon(Icons.Rounded.WarningAmber, null, tint = Orange) } },
+            title = { Text("Apply ${plan.preset.label} preset?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("For ${app.label}${if (showProfiles) " in ${profile.name}" else ""}:")
+                    plan.changes.forEach { step ->
+                        Text("• $step", style = MaterialTheme.typography.bodyMedium, color = Cyan)
+                    }
+                    plan.skippedNotes.forEach { note ->
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = Orange)
+                    }
+                    if (showProfiles && (plan.policyAction == ControlAction.OPTIMIZE_DOZE || plan.policyAction == ControlAction.QUIET_BACKGROUND_AND_DOZE)) {
+                        Text("Removing the Doze exemption applies across Android profiles.", style = MaterialTheme.typography.bodySmall, color = Orange)
+                    }
+                    if (app.system) Text("This is a system app. Changing its behavior could affect other phone features.", color = Orange)
+                    Text("Each change is saved to Overview → Your changes so you can undo it.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        presetConfirmation = null
+                        sheetMessage = null
+                        plan.blockAllNetwork?.let { blocked ->
+                            networkPkg?.let { firewallModel.applyNetworkControl(it, NetworkControl.ALL, blocked) }
+                        }
+                        plan.policyAction?.let { onAction(it) }
+                    },
+                    enabled = stillAllowed,
+                ) { Text("Apply ${plan.preset.label}") }
+            },
+            dismissButton = { TextButton(onClick = { presetConfirmation = null }) { Text("Cancel") } },
+            containerColor = Panel,
+        )
+    }
     if (confirmForceStop) {
         AlertDialog(
             modifier = confirmationModifier,
@@ -398,6 +531,7 @@ internal fun AppDetailSheet(
         val allowed = when (action) {
             ControlAction.ALLOW_BACKGROUND, ControlAction.RESTRICT_BACKGROUND -> canChangeBackground
             ControlAction.EXEMPT_DOZE, ControlAction.OPTIMIZE_DOZE -> canChangeDoze && policy?.systemExempt == false
+            ControlAction.QUIET_BACKGROUND_AND_DOZE -> canChangeBackground && canChangeDoze && policy?.systemExempt == false
         }
         AlertDialog(
             modifier = confirmationModifier,
@@ -408,7 +542,7 @@ internal fun AppDetailSheet(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("For ${app.label}${if (showProfiles) " in ${profile.name}" else ""}: " + actionExplanation(action))
-                    if (showProfiles && (action == ControlAction.EXEMPT_DOZE || action == ControlAction.OPTIMIZE_DOZE)) {
+                    if (showProfiles && (action == ControlAction.EXEMPT_DOZE || action == ControlAction.OPTIMIZE_DOZE || action == ControlAction.QUIET_BACKGROUND_AND_DOZE)) {
                         val copies = state.apps.filter { it.packageName == app.packageName }.map { it.profile.displayLabel() }.distinct()
                         Text("This changes the Doze exemption across Android profiles, including personal and work copies. Undo also affects every copy.", style = MaterialTheme.typography.bodySmall, color = Orange)
                         if (copies.isNotEmpty()) Text("Known copies: ${copies.joinToString()}", style = MaterialTheme.typography.bodySmall)
@@ -424,20 +558,6 @@ internal fun AppDetailSheet(
             dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Cancel") } },
             containerColor = Panel,
         )
-    }
-}
-
-@Composable
-private fun PackageInformation(state: UiState, app: AppEntry, onSelectPackage: (AppEntry) -> Unit, initiallyExpanded: Boolean) {
-    Disclosure("Package information", "Purpose, Cana guidance and related apps", initiallyExpanded = initiallyExpanded) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("What this package does", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            SelectionContainer { Text(app.description.text, style = MaterialTheme.typography.bodyMedium) }
-            Text(app.description.source.label, style = MaterialTheme.typography.bodySmall, color = Muted)
-            PackageSources(app)
-        }
-        CanaDebloatRecommendationCard(app)
-        AssociatedPackages(state, app, onSelectPackage)
     }
 }
 
@@ -499,6 +619,8 @@ private fun AppResourceDiagnostics(
             ResourceValue("UID battery estimate", mahLabel(energy?.estimatedMah), accent = true)
             ResourceValue("UID CPU time", durationLabel(energy?.cpuTimeMs))
             ResourceValue("UID partial wakelocks", durationLabel(energy?.wakelockMs))
+            ResourceValue("UID network received", bytesLabel(energy?.networkRxBytes))
+            ResourceValue("UID network sent", bytesLabel(energy?.networkTxBytes))
             state.energy?.let { SourceNote("Android battery history · ${durationLabel(it.batteryRealtimeMs)} on battery · sampled ${resourceTimeLabel(it.capturedAt)}. This is cumulative estimated use, not live watts.") }
                 ?: SourceNote("Battery estimates unavailable. Open Monitor → Battery use to read Android’s history.")
         }
@@ -579,6 +701,7 @@ private fun actionTitle(action: ControlAction): String = when (action) {
     ControlAction.RESTRICT_BACKGROUND -> "Restrict background work?"
     ControlAction.EXEMPT_DOZE -> "Allow activity during Doze?"
     ControlAction.OPTIMIZE_DOZE -> "Restore battery optimization?"
+    ControlAction.QUIET_BACKGROUND_AND_DOZE -> "Restrict background and optimize Doze?"
 }
 
 private fun actionExplanation(action: ControlAction): String = when (action) {
@@ -586,6 +709,7 @@ private fun actionExplanation(action: ControlAction): String = when (action) {
     ControlAction.RESTRICT_BACKGROUND -> "Android will limit background work. Notifications, syncing, uploads, and scheduled tasks may be delayed or stop until you open the app."
     ControlAction.EXEMPT_DOZE -> "the app will be exempt from Doze battery optimization. It may use the network and do more work while the phone is idle, which can use more battery. Other Android limits still apply."
     ControlAction.OPTIMIZE_DOZE -> "Android can defer network access and background work while the phone is idle. Updates may arrive later. Its separate background-access rule will stay as it is."
+    ControlAction.QUIET_BACKGROUND_AND_DOZE -> "Android will limit background work and pause activity while your phone is idle. Notifications and syncing may be delayed."
 }
 
 private fun actionConfirm(action: ControlAction): String = when (action) {
@@ -593,4 +717,5 @@ private fun actionConfirm(action: ControlAction): String = when (action) {
     ControlAction.RESTRICT_BACKGROUND -> "Restrict background work"
     ControlAction.EXEMPT_DOZE -> "Allow during Doze"
     ControlAction.OPTIMIZE_DOZE -> "Keep optimized"
+    ControlAction.QUIET_BACKGROUND_AND_DOZE -> "Apply quiet settings"
 }

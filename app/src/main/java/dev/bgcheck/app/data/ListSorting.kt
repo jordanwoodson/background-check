@@ -11,7 +11,8 @@ interface SortKey {
 }
 
 enum class AppSort(override val label: String, override val defaultDirection: SortDirection = SortDirection.ASCENDING) : SortKey {
-    NAME("Name"), PACKAGE("Package"), UID("UID"), STATE("Process state"), STANDBY("Standby group")
+    NAME("Name"), PACKAGE("Package"), UID("UID"), STATE("Process state"), STANDBY("Standby group"),
+    BATTERY("Battery use", SortDirection.DESCENDING), WAKELOCK("Wakelocks", SortDirection.DESCENDING)
 }
 enum class HistorySort(override val label: String, override val defaultDirection: SortDirection = SortDirection.ASCENDING) : SortKey {
     TIME("Date", SortDirection.DESCENDING), APP("App name"), PACKAGE("Package"), ACTION("Action"), STATUS("Status")
@@ -33,13 +34,15 @@ enum class ServiceSort(override val label: String, override val defaultDirection
 
 /** Null readings stay last in either direction. Stable tie-breakers avoid jumps on refresh. */
 object ListSorting {
-    fun apps(items: List<AppEntry>, key: AppSort, direction: SortDirection): List<AppEntry> {
+    fun apps(items: List<AppEntry>, key: AppSort, direction: SortDirection, energyByUid: Map<Int, UidEnergy> = emptyMap()): List<AppEntry> {
         val comparator: Comparator<AppEntry> = when (key) {
             AppSort.NAME -> text(direction) { it.label }
             AppSort.PACKAGE -> text(direction) { it.packageName }
             AppSort.UID -> by(direction) { it.uid }
             AppSort.STATE -> by(direction) { it.processState.takeUnless { state -> state == ProcessState.UNKNOWN }?.ordinal }
             AppSort.STANDBY -> by(direction) { it.standbyBucket }
+            AppSort.BATTERY -> by(direction) { energyByUid[it.uid]?.estimatedMah }
+            AppSort.WAKELOCK -> by(direction) { energyByUid[it.uid]?.wakelockMs }
         }
         return items.sortedWith(comparator.thenBy { it.packageName }.thenBy { it.userId })
     }

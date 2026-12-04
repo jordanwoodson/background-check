@@ -1,5 +1,6 @@
 package dev.bgcheck.app.ui
 
+import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -10,21 +11,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bgcheck.app.data.AccessState
 import dev.bgcheck.app.data.UiState
-import dev.bgcheck.app.ui.network.FirewallPermissionsSection
-import dev.bgcheck.app.ui.network.rememberFirewallPermissionsContent
+import dev.bgcheck.app.ui.network.*
+import dev.bgcheck.network.data.common.RootStatus
+import dev.bgcheck.network.data.common.ShizukuStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal fun accessStatusLabel(access: AccessState): String = when (access) {
     AccessState.READY -> "Connected"
@@ -36,21 +43,58 @@ internal fun accessStatusLabel(access: AccessState): String = when (access) {
 }
 
 @Composable
-internal fun AccessScreen(state: UiState, onConnect: () -> Unit, onOpenShizuku: () -> Unit, onOpenWirelessSettings: () -> Unit) {
+internal fun AccessScreen(
+    state: UiState,
+    onConnect: () -> Unit,
+    onOpenShizuku: () -> Unit,
+    onOpenWirelessSettings: () -> Unit,
+    onOpenFirewallSettings: () -> Unit = {},
+) {
+    val context = LocalContext.current
     val ready = state.access == AccessState.READY
     val connecting = state.access in setOf(AccessState.CHECKING, AccessState.CONNECTING)
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val settingsModel = networkSettingsViewModel()
+    val settingsState by settingsModel.uiState.collectAsStateWithLifecycle()
+    val root by settingsModel.rootStatus.collectAsStateWithLifecycle()
+    val shizuku by settingsModel.shizukuStatus.collectAsStateWithLifecycle()
+    val hasRoot = root == RootStatus.ROOTED_WITH_PERMISSION
+    val hasShizuku = shizuku == ShizukuStatus.RUNNING_WITH_PERMISSION
+    val backup = rememberNetworkSettingsBackupActions(settingsModel)
     val firewallPermissions = rememberFirewallPermissionsContent(onShowShizuku = { scope.launch { list.animateScrollToItem(1) } })
     val twoPane = LocalFoldSpec.current.twoPane
     val helpList = rememberLazyListState()
-    // The connection itself. Unfolded, it stays on the left while setup help and permissions scroll on the right.
+
+    var logs by rememberSaveable { mutableStateOf(false) }
+    var confirmCriticalUninstall by rememberSaveable { mutableStateOf(false) }
+    var license by rememberSaveable { mutableStateOf(false) }
+    var licenseText by remember { mutableStateOf<String?>(null) }
+    var infoMessage by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LifecycleResumeEffect(settingsModel) {
+        settingsModel.refreshWorkProfileAvailability()
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(license) {
+        if (license && licenseText == null) licenseText = withContext(Dispatchers.IO) {
+            runCatching { context.assets.open("DE1984-LICENSE.txt").bufferedReader().use { it.readText() } }
+                .getOrElse { "Could not read DE1984-LICENSE.txt: ${it.message}" }
+        }
+    }
+
+    if (logs) {
+        NetworkLogsScreen { logs = false }
+        return
+    }
+
+    // The connection itself. Unfolded, it stays on the left while setup help, permissions and settings scroll on the right.
     val connection: LazyListScope.() -> Unit = {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Eyebrow("access / shizuku")
-                Text("Connection", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
-                Text(if (ready) "Everything is ready on this device." else "Enable process readings and app controls.", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                Eyebrow("settings / access")
+                Text("Settings & access", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+                Text(if (ready) "Connected on this device. Manage permissions, app preferences and backups." else "Enable process readings and app controls, or adjust app settings.", style = MaterialTheme.typography.bodyMedium, color = Muted)
             }
         }
         item {
@@ -114,9 +158,59 @@ internal fun AccessScreen(state: UiState, onConnect: () -> Unit, onOpenShizuku: 
             }
         }
         item { FirewallPermissionsSection(firewallPermissions) }
+        item {
+            NetworkSettingsCard("App settings") {
+                NetworkSettingsToggle(
+                    title = "Work profile support",
+                    description = if (!settingsState.workProfilePresent) "No work profile detected on this device."
+                    else "Show work-profile apps, profile filters and profile labels across Background Check.",
+                    checked = settingsState.effectiveWorkProfileSupport,
+                    tag = "app-settings-work-profiles",
+                    enabled = settingsState.workProfilePresent && !settingsState.isLoading,
+                    onChange = settingsModel::setWorkProfileSupport,
+                )
+                HorizontalDivider(color = Outline)
+                NetworkSettingsToggle(
+                    title = "Allow uninstalling critical packages",
+                    description = "Allow removal of packages Android may need to work. Requires confirmation per app.",
+                    checked = settingsState.allowCriticalPackageUninstall,
+                    tag = "app-settings-critical-uninstall",
+                    onChange = { if (it) confirmCriticalUninstall = true else settingsModel.setAllowCriticalPackageUninstall(false) },
+                )
+                HorizontalDivider(color = Outline)
+                NetworkSettingsAction(
+                    title = "Firewall settings",
+                    description = "Default policy, backend, boot protection, behavior and captive portal.",
+                    tag = "app-settings-firewall",
+                    onClick = onOpenFirewallSettings,
+                )
+            }
+        }
+        item {
+            NetworkSettingsCard("Backup and package lists") {
+                NetworkSettingsAction("Back up firewall rules", "Save a JSON backup of your rules.", "app-settings-backup-rules", !settingsState.isLoading, backup.backup)
+                NetworkSettingsAction("Restore firewall rules", "Preview a JSON backup, then merge or replace your rules.", "app-settings-restore-rules", !settingsState.isLoading, backup.restore)
+                NetworkSettingsAction("Export retained-package list", if (settingsState.effectiveWorkProfileSupport) "Save removed system packages with their profile identities." else "Save removed system packages.", "app-settings-export-packages", (hasRoot || hasShizuku) && !settingsState.isLoading, backup.export)
+                NetworkSettingsAction("Import retained-package list", if (settingsState.effectiveWorkProfileSupport) "Preview apps to uninstall from the profiles in a saved list." else "Preview apps to uninstall from a saved list.", "app-settings-import-packages", (hasRoot || hasShizuku) && !settingsState.isLoading, backup.import)
+                if (!hasRoot && !hasShizuku) Text("Package-list export and import require root or Shizuku access.", style = MaterialTheme.typography.bodySmall, color = Orange)
+            }
+        }
+        item {
+            NetworkSettingsCard("Diagnostics and about") {
+                NetworkSettingsAction("App logs", "View, clear or share firewall diagnostics.", "app-settings-logs") { logs = true }
+                HorizontalDivider(color = Outline)
+                ResourceValue("App version", "${settingsState.appVersion} (${settingsState.buildNumber})")
+                Text("Firewall and package controls adapted from De1984 (MIT, Copyright 2025 Doru Moraru).", style = MaterialTheme.typography.bodySmall, color = Muted)
+                NetworkSettingsAction("De1984 upstream", "github.com/dorumrr/de1984", "app-settings-upstream") {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/dorumrr/de1984".toUri())) }
+                        .onFailure { infoMessage = "Could not open the upstream link: ${it.message}" }
+                }
+                NetworkSettingsAction("DE1984-LICENSE.txt", "Read the bundled MIT license and copyright notice.", "app-settings-license") { license = true }
+            }
+        }
     }
     val local: LazyListScope.() -> Unit = {
-        item { InfoCard("Local by design", "No internet permission or analytics. Resource sampling runs while Monitor is open. Firewall controls live in the Network tab. Your data stays on this device.", Icons.Rounded.Shield, accent = Green) }
+        item { InfoCard("Local by design", "No internet permission or analytics. Resource sampling runs while Monitor is open. Your data stays on this device.", Icons.Rounded.Shield, accent = Green) }
     }
     if (twoPane) Panes(
         primary = {
@@ -128,6 +222,24 @@ internal fun AccessScreen(state: UiState, onConnect: () -> Unit, onOpenShizuku: 
     ) else LazyColumn(modifier = Modifier.testTag("access-list"), state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         connection(); help(); local()
     }
+
+    if (confirmCriticalUninstall) {
+        NetworkSettingsDialog(
+            title = "Allow critical package removal?",
+            message = "Removing system-critical packages can stop Android from working or prevent your phone from booting. Recovery may require a factory reset. Enable only if you understand these effects.",
+            onDismiss = { confirmCriticalUninstall = false },
+            confirm = "Continue",
+            cancel = "Cancel",
+            onConfirm = {
+                confirmCriticalUninstall = false
+                settingsModel.setAllowCriticalPackageUninstall(true)
+            },
+        )
+    }
+    settingsState.error?.let { NetworkSettingsDialog("Could not change settings", it, settingsModel::clearError) }
+    settingsState.message?.let { NetworkSettingsDialog(settingsState.messageTitleRes?.let(context::getString) ?: "Success", it, settingsModel::clearMessage) }
+    infoMessage?.let { NetworkSettingsDialog("About", it, { infoMessage = null }) }
+    if (license) NetworkSettingsDialog("De1984 license", licenseText ?: "Loading DE1984-LICENSE.txt…", { license = false })
 }
 
 @Composable

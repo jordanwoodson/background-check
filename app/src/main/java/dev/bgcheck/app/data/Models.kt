@@ -63,7 +63,8 @@ data class PolicyState(
     val uid: Int? = null,
     val userSerial: Long? = null,
 )
-enum class ControlAction { ALLOW_BACKGROUND, RESTRICT_BACKGROUND, EXEMPT_DOZE, OPTIMIZE_DOZE }
+enum class ControlAction { ALLOW_BACKGROUND, RESTRICT_BACKGROUND, EXEMPT_DOZE, OPTIMIZE_DOZE, QUIET_BACKGROUND_AND_DOZE }
+enum class AppDetailFocus { DEFAULT, NETWORK }
 data class ChangeRecord(
     val id: String,
     val packageName: String,
@@ -99,6 +100,7 @@ data class UiState(
     val capturedAt: Long? = null,
     val warnings: List<String> = emptyList(),
     val selected: AppEntry? = null,
+    val selectedFocus: AppDetailFocus = AppDetailFocus.DEFAULT,
     val policy: PolicyState? = null,
     val detailLoading: Boolean = false,
     val busy: Boolean = false,
@@ -122,6 +124,8 @@ data class UiState(
     val batteryComparisonLoading: Boolean = false,
     val workProfilePresent: Boolean = false,
     val workProfileSupportEnabled: Boolean = true,
+    val firewallRules: Map<String, dev.bgcheck.network.domain.model.FirewallRule> = emptyMap(),
+    val defaultBlockAll: Boolean = false,
 ) {
     /** True only when work-profile support is enabled and more than one profile is present. */
     val showWorkProfiles: Boolean

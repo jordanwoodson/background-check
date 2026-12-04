@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(dev.bgcheck.app.ui.LocalInspectionPreferences provides getSharedPreferences("inspection_preferences", MODE_PRIVATE)) {
                 BackgroundCheckApp(
                     state = model.state.collectAsStateWithLifecycle().value,
-                    onRefresh = model::refresh, onConnect = model::connect, onSelect = model::select,
+                    onRefresh = model::refresh, onConnect = model::connect, onSelect = { model.select(it) },
+                    onSelectWithFocus = model::select,
                     onDismissDetail = model::dismissDetail, onAction = model::apply, onUndo = model::undo,
                     onOpenAppSettings = { app ->
                         runCatching {

@@ -73,9 +73,11 @@ motion:
 
 ## Composition
 
-- Five top-level destinations: Overview, Apps, Network, Monitor, Access.
+- Five top-level destinations: Overview, Apps, Network, Monitor, Settings (with Shizuku connection, permissions, app settings, backups, logs and about unified under Settings).
 - Folded/compact phones use a floating rounded bottom NavigationBar (wrapping to a 2–3 column grid above 130% font scale) and modal bottom sheets for details.
-- Unfolded/two-pane screens (Pixel 11 Pro Fold inner display) switch to a left FoldRail and side-by-side panes that keep the crease clear; details and Firewall settings open in the secondary pane while the list stays visible.
+- Unfolded/two-pane screens (Pixel 11 Pro Fold inner display) switch to a left FoldRail and side-by-side panes that keep the crease clear; the unified `AppDetailSheet` and Firewall settings open in the secondary pane while the list stays visible.
+- Every app detail opens the single unified `AppDetailSheet` (showing a 3-pill `AppPostureCard`, merged `AppVerdictCard`, 1-tap `ContainmentPresetsSection`, and granular Background / Doze / Network / Package / Diagnostics sections; opening from Network surfaces Network access first).
+- Overview leads with actionable Checkup queues (Doze-exempt user apps, Cana debloat candidates, internet-blocking candidates, top battery users) beside health, battery, pinned apps, and change history.
 - Settings screens group related controls into titled 24dp `NetworkSettingsCard` sections with `NetworkSettingsToggle` rows (switching from horizontal row to stacked column above 130% font scale) and 48dp minimum touch targets.
 - Work-profile UI (profile filter chips, profile labels, and cross-profile scope/copy) appears only when work-profile support is active and a secondary profile is present.
 

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,8 +70,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.bgcheck.app.data.AppEntry
+import dev.bgcheck.app.data.AppPosture
 import dev.bgcheck.app.data.AppSort
+import dev.bgcheck.app.data.ActivityPosture
+import dev.bgcheck.app.data.NetworkPosture
+import dev.bgcheck.app.data.PostureTone
 import dev.bgcheck.app.data.ProcessState
+import dev.bgcheck.app.data.UidEnergy
 import dev.bgcheck.app.data.bucketLabel
 import dev.bgcheck.app.data.debloatRecommendation
 import kotlinx.coroutines.Dispatchers
@@ -134,10 +141,12 @@ internal fun InfoCard(title: String, message: String, icon: ImageVector, modifie
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppRow(app: AppEntry, modifier: Modifier = Modifier, sort: AppSort = AppSort.NAME,
     onLongClick: (() -> Unit)? = null, selectionMode: Boolean = false, selected: Boolean = false,
     compact: Boolean = false, protectionLabel: String? = null,
+    posture: AppPosture? = null, energy: UidEnergy? = null,
     selectionRefusal: String? = null, current: Boolean = false, showProfile: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Surface(modifier = modifier.testTag("app-row-${app.key}").alpha(if (selectionMode && selectionRefusal != null && !selected) 0.6f else 1f).clip(shape)
@@ -178,9 +187,36 @@ internal fun AppRow(app: AppEntry, modifier: Modifier = Modifier, sort: AppSort 
                     AppSort.PACKAGE -> app.packageName
                     AppSort.UID -> "UID ${app.uid}"
                     AppSort.STANDBY -> "Standby: ${bucketLabel(app.standbyBucket)}"
+                    AppSort.BATTERY -> "Battery: ${mahLabel(energy?.estimatedMah)}"
+                    AppSort.WAKELOCK -> "Wakelocks: ${durationLabel(energy?.wakelockMs)}"
                     else -> null
                 }
                 sortValue?.takeUnless { compact && sort == AppSort.PACKAGE }?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = ReadingFont), color = Muted) }
+                if (posture != null || (energy?.estimatedMah ?: 0.0) > 0.0) {
+                    val badges = buildList<Pair<String, PostureTone>> {
+                        if (posture?.activity == ActivityPosture.DOZE_EXEMPT) add("Doze-exempt" to PostureTone.WARN)
+                        when (posture?.network) {
+                            NetworkPosture.OFFLINE -> add("Offline" to PostureTone.BLOCKED)
+                            NetworkPosture.WIFI_ONLY -> add("Wi-Fi only" to PostureTone.WARN)
+                            NetworkPosture.MOBILE_ONLY -> add("Mobile only" to PostureTone.WARN)
+                            NetworkPosture.PARTIAL -> add("Partial block" to PostureTone.WARN)
+                            NetworkPosture.SAVED_OFFLINE -> add("Rule: Offline" to PostureTone.MUTED)
+                            NetworkPosture.SAVED_PARTIAL -> add("Rule: Partial" to PostureTone.MUTED)
+                            else -> Unit
+                        }
+                        if (!compact && (energy?.estimatedMah ?: 0.0) > 0.0 && sort != AppSort.BATTERY) {
+                            add(mahLabel(energy?.estimatedMah) to PostureTone.INFO)
+                        }
+                    }
+                    if (badges.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            badges.forEach { (label, tone) -> PosturePill(label, tone) }
+                        }
+                    }
+                }
             }
             if (!selectionMode) Icon(Icons.Rounded.ChevronRight, null, tint = Muted, modifier = Modifier.size(20.dp))
         }

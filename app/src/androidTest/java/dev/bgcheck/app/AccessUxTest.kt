@@ -24,7 +24,7 @@ class AccessUxTest {
 
     @Test fun connectedAccessKeepsSetupOutOfTheWayButAvailableInHelp() {
         show(UiState(access = AccessState.READY, loading = false))
-        compose.onNodeWithText("Access").performClick()
+        compose.onNodeWithTag("nav-access").performClick()
 
         compose.onNodeWithText("You’re connected").assertIsDisplayed()
         compose.onNodeWithText("Grant access").assertDoesNotExist()
@@ -45,7 +45,7 @@ class AccessUxTest {
 
     @Test fun permissionNeededShowsOneGrantActionUntilHelpIsOpened() {
         show(UiState(access = AccessState.NEEDS_PERMISSION, loading = false))
-        compose.onNodeWithText("Access").performClick()
+        compose.onNodeWithTag("nav-access").performClick()
 
         compose.onNodeWithText("Allow Background Check").assertIsDisplayed()
         compose.onAllNodesWithText("Grant access").assertCountEquals(1)
@@ -60,7 +60,7 @@ class AccessUxTest {
 
     @Test fun connectingSuccessfullyCollapsesPreviouslyOpenedSetupHelp() {
         val state = show(UiState(access = AccessState.NEEDS_PERMISSION, loading = false))
-        compose.onNodeWithText("Access").performClick()
+        compose.onNodeWithTag("nav-access").performClick()
         compose.scrollPaneTo("access-list", hasText("Connection help"))
         compose.onNodeWithText("Connection help").performClick()
         compose.scrollPaneTo("access-list", hasText("Pair with wireless debugging"))
@@ -85,7 +85,7 @@ class AccessUxTest {
             UiState(access = AccessState.NEEDS_PERMISSION, accessMessage = message, loading = false),
             onOpenShizuku = { shizukuOpened++ },
         )
-        compose.onNodeWithText("Access").performClick()
+        compose.onNodeWithTag("nav-access").performClick()
         compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Open Shizuku").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, shizukuOpened) }

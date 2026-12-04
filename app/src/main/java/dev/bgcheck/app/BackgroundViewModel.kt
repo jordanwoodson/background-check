@@ -34,6 +34,7 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
 
     private val preferences = application.getSharedPreferences("policy_history", 0)
     private val inspectionPreferences = application.getSharedPreferences("inspection_preferences", 0)
+    private val networkPreferences = application.getSharedPreferences(dev.bgcheck.network.utils.Constants.Settings.PREFS_NAME, 0)
     private val networkDependencies = dev.bgcheck.network.De1984Dependencies.getInstance(application)
     private val comparisonStore = BatteryComparisonStore(application)
     private val gate = Mutex()
@@ -54,8 +55,22 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
         monitorIntervalMs = inspectionPreferences.getLong("monitor.interval", 5_000).takeIf { it in setOf(3_000L, 5_000L, 10_000L) } ?: 5_000,
         batteryComparison = comparisonStore.load(),
         workProfileSupportEnabled = dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(application),
+        defaultBlockAll = networkPreferences.getString(
+            dev.bgcheck.network.utils.Constants.Settings.KEY_DEFAULT_FIREWALL_POLICY,
+            dev.bgcheck.network.utils.Constants.Settings.DEFAULT_FIREWALL_POLICY,
+        ) == dev.bgcheck.network.utils.Constants.Settings.POLICY_BLOCK_ALL,
     ))
     val state = mutableState.asStateFlow()
+
+    private val networkPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+        if (key == dev.bgcheck.network.utils.Constants.Settings.KEY_DEFAULT_FIREWALL_POLICY || key == null) {
+            val blockAll = prefs.getString(
+                dev.bgcheck.network.utils.Constants.Settings.KEY_DEFAULT_FIREWALL_POLICY,
+                dev.bgcheck.network.utils.Constants.Settings.DEFAULT_FIREWALL_POLICY,
+            ) == dev.bgcheck.network.utils.Constants.Settings.POLICY_BLOCK_ALL
+            mutableState.update { it.copy(defaultBlockAll = blockAll) }
+        }
+    }
 
     private val profileReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
@@ -110,6 +125,13 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
                 mutableState.update { it.copy(networkChanges = records) }
             }
         }
+        viewModelScope.launch {
+            networkDependencies.firewallRepository.getAllRules().collect { rules ->
+                val byKey = rules.associateBy { "${it.userId}:${it.packageName}" }
+                mutableState.update { it.copy(firewallRules = byKey) }
+            }
+        }
+        networkPreferences.registerOnSharedPreferenceChangeListener(networkPrefsListener)
         androidx.core.content.ContextCompat.registerReceiver(application, profileReceiver, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_MANAGED_PROFILE_ADDED)
             addAction(android.content.Intent.ACTION_MANAGED_PROFILE_REMOVED)
@@ -371,10 +393,10 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun select(app: AppEntry) {
+    fun select(app: AppEntry, focus: AppDetailFocus = AppDetailFocus.DEFAULT) {
         detailJob?.cancel()
         diagnosticsJob?.cancel()
-        mutableState.update { it.copy(selected = app, policy = null, diagnostics = null, message = null) }
+        mutableState.update { it.copy(selected = app, selectedFocus = focus, policy = null, diagnostics = null, message = null) }
         loadDetail(app)
     }
 
@@ -426,7 +448,7 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
         detailRevision++
         detailJob?.cancel()
         diagnosticsJob?.cancel()
-        mutableState.update { it.copy(selected = null, policy = null, detailLoading = false, diagnostics = null, diagnosticsLoading = false) }
+        mutableState.update { it.copy(selected = null, selectedFocus = AppDetailFocus.DEFAULT, policy = null, detailLoading = false, diagnostics = null, diagnosticsLoading = false) }
     }
 
     fun forceStop() {
@@ -460,6 +482,7 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
                         ControlAction.RESTRICT_BACKGROUND -> "Background activity restricted"
                         ControlAction.EXEMPT_DOZE -> if (state.value.showWorkProfiles) "Doze exemption added across profiles" else "Doze exemption added"
                         ControlAction.OPTIMIZE_DOZE -> if (state.value.showWorkProfiles) "Doze exemption removed across profiles" else "Doze exemption removed"
+                        ControlAction.QUIET_BACKGROUND_AND_DOZE -> if (state.value.showWorkProfiles) "Background restricted & Doze optimized across profiles" else "Background restricted & Doze optimized"
                     }
                     lateinit var pending: ChangeRecord
                     val after = engine(app.userId).apply(verifiedApp(app), before, action) { verifiedBefore, intended ->
@@ -548,6 +571,7 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
         preferences.edit().putString("changes", ChangeHistory.encode(records)).commit()
     }
     override fun onCleared() {
+        networkPreferences.unregisterOnSharedPreferenceChangeListener(networkPrefsListener)
         getApplication<Application>().unregisterReceiver(profileReceiver)
         getApplication<Application>().getSystemService(android.content.pm.LauncherApps::class.java).unregisterCallback(packageCallback)
         bridge.close()

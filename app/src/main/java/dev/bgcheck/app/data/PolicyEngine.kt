@@ -73,6 +73,12 @@ class PolicyEngine(private val execute: suspend (List<String>) -> String, privat
             ControlAction.RESTRICT_BACKGROUND -> before.copy(backgroundMode = "ignore", legacyMode = if (app.targetSdk < 26) "ignore" else null)
             ControlAction.EXEMPT_DOZE -> before.copy(userExempt = true, dozeExempt = true)
             ControlAction.OPTIMIZE_DOZE -> before.copy(userExempt = false, dozeExempt = false)
+            ControlAction.QUIET_BACKGROUND_AND_DOZE -> before.copy(
+                backgroundMode = "ignore",
+                legacyMode = if (app.targetSdk < 26) "ignore" else null,
+                userExempt = if (before.systemExempt) before.userExempt else false,
+                dozeExempt = if (before.systemExempt) before.dozeExempt else false,
+            )
         }
     }
 

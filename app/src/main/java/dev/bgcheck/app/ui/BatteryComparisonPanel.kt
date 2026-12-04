@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import dev.bgcheck.app.data.BatteryComparison
 import dev.bgcheck.app.data.BatteryComparisonRow
 import dev.bgcheck.app.data.BatteryComparisonSession
+import dev.bgcheck.app.data.ChangeRecord
+import dev.bgcheck.app.data.CheckupSummary
+import dev.bgcheck.network.domain.model.NetworkChangeRecord
 import java.text.DateFormat
 import java.util.Date
 
@@ -39,8 +42,13 @@ internal fun BatteryComparisonPanel(
     onStart: () -> Unit,
     onCompare: () -> Unit,
     onClear: () -> Unit,
+    changes: List<ChangeRecord> = emptyList(),
+    networkChanges: List<NetworkChangeRecord> = emptyList(),
 ) {
     val result = remember(session) { session?.let(BatteryComparison::calculate) }
+    val sessionChanges = remember(session, changes, networkChanges, profileId) {
+        CheckupSummary.changesDuringComparison(session, changes, networkChanges, profileId)
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable(session?.baseline?.energy?.capturedAt, query, profileId) { mutableIntStateOf(10) }
     val rows = remember(result, profileId, query) {
@@ -98,6 +106,19 @@ internal fun BatteryComparisonPanel(
                 if (rows.size > limit) TextButton(onClick = { limit += 20 },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("Show more (${rows.size - limit} remaining)")
+                }
+            }
+        }
+        if (session != null && sessionChanges.isNotEmpty()) {
+            Disclosure("Changes during this session", "${sessionChanges.size} ${if (sessionChanges.size == 1) "change" else "changes"} since baseline") {
+                SourceNote("Changes you recorded after saving the baseline. Android battery estimates do not prove a setting caused a difference, but keeping them side by side helps you verify your tweaks.")
+                sessionChanges.take(15).forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(entry.label, style = MaterialTheme.typography.titleSmall)
+                        Text(entry.description, style = MaterialTheme.typography.bodySmall, color = Cyan)
+                        SourceNote("${comparisonTime(entry.timestamp)} · ${entry.status}")
+                    }
+                    HorizontalDivider(color = Outline)
                 }
             }
         }

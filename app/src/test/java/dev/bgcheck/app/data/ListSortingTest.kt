@@ -47,17 +47,24 @@ class ListSortingTest {
     )
 
     @Test fun appKeysHandleNamesNumericIdentityAndUnavailableState() {
+        val energyByUid = mapOf(
+            10 to UidEnergy(10, estimatedMah = 0.0, wakelockMs = 20),
+            20 to UidEnergy(20, estimatedMah = 30.0, wakelockMs = 60),
+            30 to UidEnergy(30, estimatedMah = 10.0, wakelockMs = 0),
+        )
         val expected = mapOf(
             AppSort.NAME to (listOf("z", "m", "a", "d") to listOf("d", "a", "m", "z")),
             AppSort.PACKAGE to (listOf("a", "d", "m", "z") to listOf("z", "m", "d", "a")),
             AppSort.UID to (listOf("a", "m", "z", "d") to listOf("d", "z", "m", "a")),
             AppSort.STATE to (listOf("m", "z", "a", "d") to listOf("a", "z", "m", "d")),
             AppSort.STANDBY to (listOf("a", "z", "m", "d") to listOf("m", "z", "a", "d")),
+            AppSort.BATTERY to (listOf("a", "z", "m", "d") to listOf("m", "z", "a", "d")),
+            AppSort.WAKELOCK to (listOf("z", "a", "m", "d") to listOf("m", "a", "z", "d")),
         )
         assertEquals(AppSort.entries.toSet(), expected.keys)
         expected.forEach { (key, orders) ->
-            assertEquals("$key ascending", orders.first, ListSorting.apps(apps, key, asc).map { it.packageName.removePrefix("pkg.") })
-            assertEquals("$key descending", orders.second, ListSorting.apps(apps, key, desc).map { it.packageName.removePrefix("pkg.") })
+            assertEquals("$key ascending", orders.first, ListSorting.apps(apps, key, asc, energyByUid).map { it.packageName.removePrefix("pkg.") })
+            assertEquals("$key descending", orders.second, ListSorting.apps(apps, key, desc, energyByUid).map { it.packageName.removePrefix("pkg.") })
         }
     }
 

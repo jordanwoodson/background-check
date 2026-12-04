@@ -62,7 +62,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, request: NetworkRequest?,
     onRequestHandled: () -> Unit, onStartFirewall: () -> Unit, onEnableVpn: () -> Unit,
-    onOpenAppSettings: (AppEntry) -> Unit, onAppDetails: (AppEntry) -> Unit) {
+    onOpenAppSettings: (AppEntry) -> Unit, onAppDetails: (AppEntry, dev.bgcheck.app.data.AppDetailFocus) -> Unit,
+    onDismissAppDetail: () -> Unit = {}) {
     val context = LocalContext.current
     val application = context.applicationContext as Application
     val deps = (application as De1984Application).dependencies
@@ -83,7 +84,6 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var suggestionDismissed by rememberSaveable { mutableStateOf(false) }
     var compact by rememberSaveable { mutableStateOf(CompactListPreferences.isCompact(context, NetworkList.FIREWALL)) }
-    var selectedSheet by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingUser by rememberSaveable { mutableIntStateOf(Process.myUid() / 100000) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
@@ -108,8 +108,25 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
     val selection = selectionEntries.mapNotNull(NetworkSelection::decode)
     val selectedPackages = selection.mapNotNull { entry -> model.enforcedPackage(entry.id)?.takeIf { it.identity == entry.identity &&
         selectionRefusal(it, backend, state.blockingContext) == null && profiles.any { profile -> profile.userId == it.userId && profile.serialNumber == it.userSerial && profile.available } } }
-    val sheetIdentity = selectedSheet?.let(NetworkSelection::decodeSheet)
-    val sheetPackage = sheetIdentity?.let { entry -> model.enforcedPackage(entry.id)?.takeIf { it.identity == entry.identity } }
+    fun resolveMainApp(pkg: NetworkPackage): AppEntry {
+        mainState.apps.firstOrNull {
+            it.packageName == pkg.packageName && it.userId == pkg.userId &&
+                it.uid == pkg.uid && it.profile.serialNumber == pkg.userSerial
+        }?.let { return it }
+        val profileName = profiles.firstOrNull { it.userId == pkg.userId }?.displayName ?:
+            if (pkg.isWorkProfile) "Work" else if (pkg.isCloneProfile) "Clone" else if (pkg.userId == 0) "Personal" else "User ${pkg.userId}"
+        return AppEntry(
+            packageName = pkg.packageName,
+            label = pkg.name,
+            uid = pkg.uid.takeIf { it >= 0 } ?: (pkg.userId * 100000),
+            system = pkg.type == dev.bgcheck.network.domain.model.PackageType.SYSTEM,
+            profile = AndroidProfile(pkg.userId, profileName, pkg.isWorkProfile, pkg.userSerial),
+        )
+    }
+    fun openUnifiedAppDetail(pkg: NetworkPackage) {
+        settingsOpen = false
+        onAppDetails(resolveMainApp(pkg), dev.bgcheck.app.data.AppDetailFocus.NETWORK)
+    }
     val apps = remember(state.packages, state.searchQuery) {
         val query = state.searchQuery.trim()
         state.packages.filter { query.isEmpty() || it.name.contains(query, true) || it.packageName.contains(query, true) }
@@ -141,7 +158,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
         model.applyNetworkControl(change.pkg, change.control, blocked)
     }
     fun quickToggle(pkg: NetworkPackage, control: NetworkControl) {
-        if (limited) { selectedSheet = NetworkSelection(pkg.id, pkg.identity).encode(); return }
+        if (limited) { openUnifiedAppDetail(pkg); return }
         val target = if (granular) control else NetworkControl.ALL
         val change = RuleChange(pkg, target, !pkg.blockedOn(target))
         if (settings.confirmRuleChanges) confirmRule = change else {
@@ -161,7 +178,6 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
     LaunchedEffect(request) {
         request?.let {
             settingsOpen = false
-            selectedSheet = null
             exitSelection()
             if (it.destination != NetworkDestination.OPEN) suggestionDismissed = true
             when (it.destination) {
@@ -185,7 +201,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
             model.enforcedPackage(PackageId(name, pendingUser)))) {
             PendingNetworkPackageDecision.Wait -> return@LaunchedEffect
             PendingNetworkPackageDecision.Unavailable -> message("This app is unavailable in User $pendingUser. Refresh the list or check the profile.")
-            is PendingNetworkPackageDecision.Open -> selectedSheet = NetworkSelection(decision.pkg.id, decision.pkg.identity).encode()
+            is PendingNetworkPackageDecision.Open -> openUnifiedAppDetail(decision.pkg)
         }
         pendingPackage = null
     }
@@ -195,13 +211,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
             if (batchOpen && (selectedPackages.isEmpty() || batchBackend != backend?.name)) batchOpen = false
         }
     }
-    LaunchedEffect(selectedSheet, state.packages, state.isLoadingData) {
-        if (sheetIdentity != null && !state.isLoadingData && sheetPackage == null) {
-            selectedSheet = null
-            message("This app's installation changed or is unavailable. Refresh the list before changing its rules.")
-        }
-    }
-    BackHandler(enabled = selectionMode && !batchOpen && !settingsOpen && selectedSheet == null) { exitSelection() }
+    BackHandler(enabled = selectionMode && !batchOpen && !settingsOpen) { exitSelection() }
     val twoPane = LocalFoldSpec.current.twoPane
     // On one pane, settings take over the page. Beside the fold they open on the right and the app list stays put.
     if (settingsOpen && !twoPane) {
@@ -219,7 +229,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Network", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                        IconButton(onClick = { selectedSheet = null; settingsOpen = true }, modifier = Modifier.testTag("network-open-settings")) { Icon(Icons.Rounded.Settings, "Firewall settings", tint = Purple) }
+                        IconButton(onClick = { onDismissAppDetail(); settingsOpen = true }, modifier = Modifier.testTag("network-open-settings")) { Icon(Icons.Rounded.Settings, "Firewall settings", tint = Purple) }
                     }
                 }
             }
@@ -315,26 +325,14 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                 NetworkRow(pkg, compact, backend, state.blockingContext, hasCellular, limited,
                     selectionMode, selection.any { it.id == pkg.id }, onClick = {
                         focus.clearFocus()
-                        if (selectionMode) select(pkg) else { settingsOpen = false; selectedSheet = NetworkSelection(pkg.id, pkg.identity).encode() }
+                        if (selectionMode) select(pkg) else openUnifiedAppDetail(pkg)
                     }, onLongClick = { focus.clearFocus(); select(pkg) }, onToggle = { quickToggle(pkg, it) },
-                    current = twoPane && sheetPackage?.let { it.id == pkg.id && it.identity == pkg.identity } == true,
+                    current = twoPane && mainState.selected?.let { it.packageName == pkg.packageName && it.userId == pkg.userId } == true,
                     showProfiles = showProfiles)
             }
         }
     }
     }
-    val appRules: (@Composable () -> Unit)? = if (sheetPackage != null) { {
-        val mainApp = mainState.apps.firstOrNull { it.packageName == sheetPackage.packageName && it.userId == sheetPackage.userId &&
-            it.uid == sheetPackage.uid && it.profile.serialNumber == sheetPackage.userSerial }
-        val profileName = profiles.firstOrNull { it.userId == sheetPackage.userId }?.displayName ?:
-            if (sheetPackage.isWorkProfile) "Work" else if (sheetPackage.isCloneProfile) "Clone" else if (sheetPackage.userId == 0) "Personal" else "User ${sheetPackage.userId}"
-        NetworkAppSheet(sheetPackage, mainApp, profileName, backend, state.blockingContext, granular, limited, hasCellular,
-            onDismiss = { selectedSheet = null }, onSettings = { selectedSheet = null; settingsOpen = true },
-            onOpenAppSettings = { onOpenAppSettings(mainApp ?: AppEntry(sheetPackage.packageName, sheetPackage.name, sheetPackage.uid.takeIf { it >= 0 } ?: sheetPackage.userId * 100000,
-                sheetPackage.type == dev.bgcheck.network.domain.model.PackageType.SYSTEM,
-                profile = AndroidProfile(sheetPackage.userId, profileName, sheetPackage.isWorkProfile, sheetPackage.userSerial))) },
-            onAppDetails = onAppDetails, onChange = { control, blocked -> apply(RuleChange(sheetPackage, control, blocked)) }, pane = twoPane, showProfile = showProfiles)
-    } } else null
     val batchRules: (@Composable () -> Unit)? = if (batchOpen && selectedPackages.isNotEmpty()) { {
         NetworkBatchSheet(selectedPackages, granular, limited, hasCellular,
         backend == FirewallBackendType.IPTABLES, onDismiss = { batchOpen = false }, onChange = { control, blocked ->
@@ -348,14 +346,12 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
     if (twoPane) Panes(primary = list, secondary = {
         when {
             batchRules != null -> batchRules()
-            appRules != null -> appRules()
             settingsOpen -> NetworkSettingsScreen(onBack = { settingsOpen = false })
             else -> PanePlaceholder(Icons.Rounded.Shield, "Choose an app",
-                "Its Wi-Fi, mobile data and roaming rules open here. Use the switches in the list for quick changes.")
+                "Its posture, network rules, background controls and package details open here. Use the switches in the list for quick changes.")
         }
     }) else {
         list()
-        appRules?.invoke()
         batchRules?.invoke()
     }
     if (confirmStop) AlertDialog(onDismissRequest = { confirmStop = false }, title = { Text("Turn off the firewall?") },

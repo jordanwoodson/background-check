@@ -94,9 +94,9 @@ internal fun AppDetailPackage(app: AppEntry, profileAvailable: Boolean, unavaila
                 Text(if (toggle == PackageAction.ENABLE) "Enable" else "Disable")
             }
             if (PackageAction.UNINSTALL !in policy.actions) {
-                Text("${protectionLevelLabel(data.criticality)} packages are protected from uninstalling. Change ‘Allow uninstalling critical packages’ in Firewall settings to proceed.",
+                Text("${protectionLevelLabel(data.criticality)} packages are protected from uninstalling. Change ‘Allow uninstalling critical packages’ in Settings to proceed.",
                     style = MaterialTheme.typography.bodySmall, color = Orange)
-                TextButton(onClick = onSettings) { Text("Firewall settings") }
+                TextButton(onClick = onSettings) { Text("App settings") }
             }
             OutlinedButton(onClick = { confirm(PackageAction.UNINSTALL) }, enabled = enabled && PackageAction.UNINSTALL in policy.actions,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (showProfile) "Uninstall for this profile" else "Uninstall") }
