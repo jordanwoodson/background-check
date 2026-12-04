@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import dev.bgcheck.network.domain.model.NetworkChangeRecord
 
 @Composable
-internal fun NetworkHistoryCard(record: NetworkChangeRecord, busy: Boolean, onUndo: (String) -> Unit) {
+internal fun NetworkHistoryCard(record: NetworkChangeRecord, busy: Boolean, onUndo: (String) -> Unit, showProfile: Boolean = true) {
     var confirm by remember(record.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().testTag("history-network-${record.id}"),
         colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
@@ -31,7 +31,7 @@ internal fun NetworkHistoryCard(record: NetworkChangeRecord, busy: Boolean, onUn
             Row {
                 Column(Modifier.weight(1f)) {
                     Text(record.label, style = MaterialTheme.typography.titleMedium)
-                    Text("${record.profileName} · User ${record.userId}", style = MaterialTheme.typography.labelSmall, color = Cyan)
+                    if (showProfile) Text("${record.profileName} · User ${record.userId}", style = MaterialTheme.typography.labelSmall, color = Cyan)
                     Text(dateTimeLabel(record.timestamp), style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
                 if (record.undone) Text("Restored", color = Muted)
@@ -50,7 +50,7 @@ internal fun NetworkHistoryCard(record: NetworkChangeRecord, busy: Boolean, onUn
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Restore this change?") },
-        text = { Text("Restore ${record.label} in ${record.profileName} to: ${record.before.summary()}. The current installation and setting will be checked first. Conflicting changes are left untouched.") },
+        text = { Text("Restore ${record.label}${if (showProfile) " in ${record.profileName}" else ""} to: ${record.before.summary()}. The current installation and setting will be checked first. Conflicting changes are left untouched.") },
         confirmButton = { TextButton(onClick = { confirm = false; onUndo(record.id) }, enabled = !busy) { Text("Restore") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }, containerColor = Panel)
 }

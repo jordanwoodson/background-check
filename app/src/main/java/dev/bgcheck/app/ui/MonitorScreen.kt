@@ -95,10 +95,12 @@ internal fun MonitorScreen(
     onClearComparison: () -> Unit = {},
 ) {
     var profileId by rememberIntPreference("monitor.profile", ALL_PROFILES)
+    val showProfiles = state.showWorkProfiles
     val profiles = state.visibleProfiles()
     androidx.compose.runtime.LaunchedEffect(profileId, profiles, state.loading) {
         if (!state.loading && profileId != ALL_PROFILES && profiles.none { it.userId == profileId }) profileId = ALL_PROFILES
     }
+    val effectiveProfileId = if (showProfiles) profileId else android.os.Process.myUid() / 100000
     var mode by rememberEnumPreference("monitor.mode", MonitorMode.LIVE)
     var processQuery by rememberSaveable { mutableStateOf("") }
     var energyQuery by rememberSaveable { mutableStateOf("") }
@@ -125,7 +127,7 @@ internal fun MonitorScreen(
     val largeText = LocalDensity.current.fontScale > 1.3f
     val hasResourceReadings = state.resources?.let { it.cpuPercent != null || it.memory != null || it.processesKnown } == true
     val focusManager = LocalFocusManager.current
-    val processes = remember(state.resources, profileId, processQuery, filter, sort, processDirection, appsByUid) {
+    val processes = remember(state.resources, effectiveProfileId, processQuery, filter, sort, processDirection, appsByUid) {
         val needle = processQuery.trim()
         state.resources?.processes.orEmpty().filter { process ->
             val packages = appsByUid[process.uid].orEmpty()
@@ -135,14 +137,14 @@ internal fun MonitorScreen(
                 MonitorProcessFilter.APPS -> userApp
                 MonitorProcessFilter.SYSTEM -> !userApp
             }
-            (profileId == ALL_PROFILES || process.uid / 100000 == profileId) && matchesScope && (needle.isEmpty() || listOf(process.pid.toString(), process.parentPid.toString(), process.uid.toString(), process.user, process.name, process.command)
+            (effectiveProfileId == ALL_PROFILES || process.uid / 100000 == effectiveProfileId) && matchesScope && (needle.isEmpty() || listOf(process.pid.toString(), process.parentPid.toString(), process.uid.toString(), process.user, process.name, process.command)
                 .any { it.contains(needle, ignoreCase = true) } || packages.any { it.label.contains(needle, true) || it.packageName.contains(needle, true) })
         }.let { ListSorting.processes(it, sort, processDirection) }
     }
-    val energy = remember(state.energy, profileId, energyQuery, energySort, energyDirection, appsByUid) {
+    val energy = remember(state.energy, effectiveProfileId, energyQuery, energySort, energyDirection, appsByUid) {
         val needle = energyQuery.trim()
         state.energy?.uids.orEmpty().filter { item ->
-            (profileId == ALL_PROFILES || item.uid / 100000 == profileId) &&
+            (effectiveProfileId == ALL_PROFILES || item.uid / 100000 == effectiveProfileId) &&
                 (needle.isEmpty() || item.uid.toString().contains(needle) || appsByUid[item.uid].orEmpty()
                     .any { it.label.contains(needle, true) || it.packageName.contains(needle, true) })
         }.let { ListSorting.energy(it, energySort, energyDirection, appsByUid) }
@@ -188,11 +190,11 @@ internal fun MonitorScreen(
             item(key = "battery-flow") { BatteryFlowCard(state.battery) }
             item(key = "battery-comparison") {
                 BatteryComparisonPanel(state.batteryComparison, state.batteryComparisonLoading,
-                    state.access == AccessState.READY && !state.busy, profileId,
+                    state.access == AccessState.READY && !state.busy, effectiveProfileId, showProfiles,
                     onStartComparison, onCompareBattery, onClearComparison)
             }
         }
-        if (!ready || displayedMode == MonitorMode.ENERGY) {
+        if (showProfiles && (!ready || displayedMode == MonitorMode.ENERGY)) {
             item(key = "profile-filters") { profileControls() }
         }
         if (!ready) {
@@ -238,7 +240,7 @@ internal fun MonitorScreen(
                     item(key = "resource-warnings") { InfoCard("Some live readings are unavailable", resources.warnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
                 }
             }
-            item(key = "profile-filters") { profileControls() }
+            if (showProfiles) item(key = "profile-filters") { profileControls() }
             item(key = "sampling-options") {
                 Disclosure("Sampling options") {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,6 +331,7 @@ internal fun MonitorScreen(
                 }
                 items(processes, key = { "process-${it.pid}" }) { process ->
                     ProcessRow(process, appsByUid[process.uid].orEmpty(), sort, profile = profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000),
+                        showProfile = showProfiles,
                         modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(220)),
                         onClick = { focusManager.clearFocus(); selectedProcess = process; selectedAt = state.resources.capturedAt })
                 }
@@ -365,7 +368,7 @@ internal fun MonitorScreen(
                             color = Panel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(uidTitle(item.uid, packages), style = MaterialTheme.typography.titleMedium)
-                                ProfileLabel(profiles.firstOrNull { it.userId == item.uid / 100000 } ?: AndroidProfile(item.uid / 100000))
+                                if (showProfiles) ProfileLabel(profiles.firstOrNull { it.userId == item.uid / 100000 } ?: AndroidProfile(item.uid / 100000))
                                 Text(mahLabel(item.estimatedMah), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = ReadingFont), color = Cyan)
                                 SourceNote("UID ${item.uid}${if (packages.size > 1) " · Shared by ${packages.size} apps" else ""}", technical = true)
                                 SourceNote("CPU ${durationLabel(item.cpuTimeMs)} · Wakelock ${durationLabel(item.wakelockMs)}")
@@ -396,11 +399,11 @@ internal fun MonitorScreen(
     val uidEnergy = selectedEnergy
     val detail: (@Composable () -> Unit)? = when {
         process != null -> { {
-            ProcessDetailSheet(process, selectedAt, appsByUid[process.uid].orEmpty(), profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000), relatedSort, relatedDirection, pane = twoPane,
+            ProcessDetailSheet(process, selectedAt, appsByUid[process.uid].orEmpty(), profiles.firstOrNull { it.userId == process.uid / 100000 } ?: AndroidProfile(process.uid / 100000), relatedSort, relatedDirection, pane = twoPane, showProfile = showProfiles,
                 onRelatedSort = { relatedSort = it }, onRelatedDirection = { relatedDirection = it }, onDismiss = { selectedProcess = null }, onSelect = { selectedProcess = null; onSelectApp(it) })
         } }
         uidEnergy != null -> { {
-            EnergyDetailSheet(uidEnergy, selectedEnergyAt, appsByUid[uidEnergy.uid].orEmpty(), profiles.firstOrNull { it.userId == uidEnergy.uid / 100000 } ?: AndroidProfile(uidEnergy.uid / 100000), relatedSort, relatedDirection, pane = twoPane,
+            EnergyDetailSheet(uidEnergy, selectedEnergyAt, appsByUid[uidEnergy.uid].orEmpty(), profiles.firstOrNull { it.userId == uidEnergy.uid / 100000 } ?: AndroidProfile(uidEnergy.uid / 100000), relatedSort, relatedDirection, pane = twoPane, showProfile = showProfiles,
                 onRelatedSort = { relatedSort = it }, onRelatedDirection = { relatedDirection = it }, onDismiss = { selectedEnergy = null }, onSelect = { selectedEnergy = null; onSelectApp(it) })
         } }
         else -> null
@@ -475,11 +478,11 @@ private fun MonitorAccessCard(access: AccessState, onAccess: () -> Unit) {
 }
 
 @Composable
-private fun ProcessRow(process: ProcessResource, apps: List<AppEntry>, sort: ProcessSort, profile: AndroidProfile, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ProcessRow(process: ProcessResource, apps: List<AppEntry>, sort: ProcessSort, profile: AndroidProfile, showProfile: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = onClick, modifier = modifier.testTag("process-row-${process.pid}"), color = Panel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(process.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            ProfileLabel(profile)
+            if (showProfile) ProfileLabel(profile)
             SourceNote("PID ${process.pid} · UID ${process.uid} · ${process.state}", technical = true)
             if (apps.isNotEmpty()) SourceNote(apps.joinToString { it.label } + if (apps.size > 1) " · Shared UID" else "")
             ResourceValue("CPU", percent(process.cpuPercent), accent = true)
@@ -493,7 +496,7 @@ private fun ProcessRow(process: ProcessResource, apps: List<AppEntry>, sort: Pro
 @Composable
 private fun ProcessDetailSheet(
     process: ProcessResource, capturedAt: Long?, apps: List<AppEntry>, profile: AndroidProfile, relatedSort: AppSort,
-    relatedDirection: SortDirection, pane: Boolean, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
+    relatedDirection: SortDirection, pane: Boolean, showProfile: Boolean = true, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
     onDismiss: () -> Unit, onSelect: (AppEntry) -> Unit,
 ) {
     DetailSheetOrPane("process-detail", pane, onDismiss) {
@@ -505,7 +508,7 @@ private fun ProcessDetailSheet(
             } }
             ResourceValue("PID / parent PID", "${process.pid} / ${process.parentPid}")
             ResourceValue("UID / user", "${process.uid} / ${process.user}")
-            ProfileLabel(profile)
+            if (showProfile) ProfileLabel(profile)
             ResourceValue("Scheduler state", process.state)
             SourceNote("R: running · S: sleeping · D: uninterruptible sleep · T: stopped · Z: zombie. Additional flags depend on Android.")
             ResourceValue("CPU · one core = 100%", percent(process.cpuPercent), accent = true)
@@ -513,7 +516,7 @@ private fun ProcessDetailSheet(
             ResourceValue("Virtual address space", memoryLabel(process.virtualKb))
             SourceNote("RSS includes shared resident pages. Virtual size includes reserved address space and is not physical RAM use. A process using several cores may exceed 100% CPU.")
             SourceNote("Selected sample ${capturedAt?.let { resourceTimeLabel(it) } ?: "unavailable"}. This detail is a snapshot; a PID may later exit or be reused.")
-            RelatedApps(apps, relatedSort, relatedDirection, onRelatedSort, onRelatedDirection, onSelect)
+            RelatedApps(apps, relatedSort, relatedDirection, showProfile, onRelatedSort, onRelatedDirection, onSelect)
         }
     }
 }
@@ -522,7 +525,7 @@ private fun ProcessDetailSheet(
 @Composable
 private fun EnergyDetailSheet(
     energy: UidEnergy, capturedAt: Long?, apps: List<AppEntry>, profile: AndroidProfile, relatedSort: AppSort,
-    relatedDirection: SortDirection, pane: Boolean, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
+    relatedDirection: SortDirection, pane: Boolean, showProfile: Boolean = true, onRelatedSort: (AppSort) -> Unit, onRelatedDirection: (SortDirection) -> Unit,
     onDismiss: () -> Unit, onSelect: (AppEntry) -> Unit,
 ) {
     DetailSheetOrPane("energy-detail", pane, onDismiss) {
@@ -530,7 +533,7 @@ private fun EnergyDetailSheet(
             DetailSheetHeading("UID battery details", onDismiss)
             Text(uidTitle(energy.uid, apps), style = MaterialTheme.typography.headlineMedium)
             ResourceValue("UID", energy.uid.toString())
-            ProfileLabel(profile)
+            if (showProfile) ProfileLabel(profile)
             ResourceValue("Estimated battery use", mahLabel(energy.estimatedMah), accent = true)
             ResourceValue("CPU time", durationLabel(energy.cpuTimeMs))
             ResourceValue("Network received", bytesLabel(energy.networkRxBytes))
@@ -538,7 +541,7 @@ private fun EnergyDetailSheet(
             ResourceValue("Partial wakelocks", durationLabel(energy.wakelockMs))
             SourceNote("Cumulative measurements over Android’s battery history. Wakelocks can keep the CPU awake; their duration is not battery energy. CPU time can exceed elapsed time when multiple cores work.")
             SourceNote("Selected sample ${capturedAt?.let { resourceTimeLabel(it) } ?: "unavailable"}.")
-            RelatedApps(apps, relatedSort, relatedDirection, onRelatedSort, onRelatedDirection, onSelect)
+            RelatedApps(apps, relatedSort, relatedDirection, showProfile, onRelatedSort, onRelatedDirection, onSelect)
         }
     }
 }
@@ -568,7 +571,7 @@ private fun DetailSheetHeading(title: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun RelatedApps(
-    apps: List<AppEntry>, sort: AppSort, direction: SortDirection, onSort: (AppSort) -> Unit,
+    apps: List<AppEntry>, sort: AppSort, direction: SortDirection, showProfile: Boolean = true, onSort: (AppSort) -> Unit,
     onDirection: (SortDirection) -> Unit, onSelect: (AppEntry) -> Unit,
 ) {
     val sortedApps = remember(apps, sort, direction) { ListSorting.apps(apps, sort, direction) }
@@ -583,7 +586,7 @@ private fun RelatedApps(
         sort, direction, onSort, onDirection)
     sortedApps.forEach { app ->
         Button(onClick = { onSelect(app) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Open ${app.label}") }
-        ProfileLabel(app.profile)
+        if (showProfile) ProfileLabel(app.profile)
         SelectionContainer { SourceNote(app.packageName, technical = true) }
         if (sort == AppSort.STATE) SourceNote(app.processState.label)
     }

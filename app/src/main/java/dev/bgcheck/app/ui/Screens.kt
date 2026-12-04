@@ -400,11 +400,13 @@ private fun FoldRail(page: Page, state: UiState, onNavigate: (Page) -> Unit, onR
 private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> Unit, onSelect: (AppEntry) -> Unit, onUndo: (ChangeRecord) -> Unit,
     onOpenNetwork: () -> Unit, onUndoNetwork: (String) -> Unit, onExportChanges: () -> Unit) {
     var profileId by rememberIntPreference("overview.profile", ALL_PROFILES)
+    val showProfiles = state.showWorkProfiles
     val profiles = state.visibleProfiles()
     androidx.compose.runtime.LaunchedEffect(profileId, profiles, state.loading) {
         if (!state.loading && profileId != ALL_PROFILES && profiles.none { it.userId == profileId }) profileId = ALL_PROFILES
     }
-    val scopedApps = state.apps.filter { profileId == ALL_PROFILES || it.userId == profileId }
+    val effectiveProfileId = if (showProfiles) profileId else android.os.Process.myUid() / 100000
+    val scopedApps = state.apps.filter { effectiveProfileId == ALL_PROFILES || it.userId == effectiveProfileId }
     var showAllChanges by rememberSaveable { mutableStateOf(false) }
     var activeSort by rememberEnumPreference("overview.activeSort", AppSort.NAME)
     var activeDirection by rememberEnumPreference("overview.activeDirection", SortDirection.ASCENDING)
@@ -419,8 +421,8 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
     val activeApps = remember(scopedApps, activeSort, activeDirection) {
         ListSorting.apps(scopedApps.filter { it.processState in setOf(ProcessState.FOREGROUND, ProcessState.SERVICE, ProcessState.BACKGROUND) }, activeSort, activeDirection).take(4)
     }
-    val changes = remember(state.changes, state.networkChanges, profileId, historyQuery, historySort, historyDirection) {
-        ChangeTimeline.entries(state.changes, state.networkChanges, profileId, historyQuery, historySort, historyDirection)
+    val changes = remember(state.changes, state.networkChanges, effectiveProfileId, historyQuery, historySort, historyDirection) {
+        ChangeTimeline.entries(state.changes, state.networkChanges, effectiveProfileId, historyQuery, historySort, historyDirection)
     }
     val pinnedApps = scopedApps.filter { app -> state.pins.any { it.matches(app) } }
     val intro: LazyListScope.() -> Unit = {
@@ -437,14 +439,14 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
                 Text("System overview", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
             }
         }
-        item { ProtectionCard(state.access, state.protection, onOpenNetwork) }
+        item { ProtectionCard(state.access, state.protection, onOpenNetwork, showProfiles = showProfiles) }
         item { BatteryCard(state.battery) }
-        item { ProfileFilters("overview", profiles, profileId) { profileId = it } }
+        if (showProfiles) item { ProfileFilters("overview", profiles, profileId) { profileId = it } }
     }
     val pinned: LazyListScope.() -> Unit = {
         if (pinnedApps.isNotEmpty()) {
             item { SectionHeading("Pinned apps") }
-            items(pinnedApps, key = { "pinned-${it.key}" }) { app -> AppRow(app, current = state.isShowing(app), onClick = { onSelect(app) }) }
+            items(pinnedApps, key = { "pinned-${it.key}" }) { app -> AppRow(app, current = state.isShowing(app), showProfile = showProfiles, onClick = { onSelect(app) }) }
         }
     }
     val snapshot: LazyListScope.() -> Unit = {
@@ -491,21 +493,21 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
                 SortControls("active-apps", AppSort.entries, activeSort, activeDirection,
                     onSort = { activeSort = it }, onDirection = { activeDirection = it })
             }
-            items(activeApps, key = { "active-${it.key}" }) { AppRow(it, sort = activeSort, modifier = Modifier.animateItem(), current = state.isShowing(it), onClick = { onSelect(it) }) }
+            items(activeApps, key = { "active-${it.key}" }) { AppRow(it, sort = activeSort, modifier = Modifier.animateItem(), current = state.isShowing(it), showProfile = showProfiles, onClick = { onSelect(it) }) }
         }
         item { SectionHeading("Your changes", "${changes.size} recorded") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(historyQuery, onValueChange = { historyQuery = it }, label = { Text("Search changes") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    supportingText = { Text("App, profile, action or setting") })
+                    supportingText = { Text(if (showProfiles) "App, profile, action or setting" else "App, action or setting") })
                 TextButton(onClick = onExportChanges, enabled = state.changes.isNotEmpty() || state.networkChanges.isNotEmpty()) { Text("Export all changes") }
             }
         }
         if (changes.isEmpty()) {
             item { InfoCard(if (state.changes.isEmpty() && state.networkChanges.isEmpty()) "No changes recorded" else "No matching changes",
                 if (state.changes.isEmpty() && state.networkChanges.isEmpty()) "Changes you make here will appear here, with a way to restore the previous setting."
-                else "Try another search or profile filter.", Icons.Rounded.History) }
+                else if (showProfiles) "Try another search or profile filter." else "Try another search.", Icons.Rounded.History) }
         } else {
             item {
                 SortControls("history", HistorySort.entries, historySort, historyDirection,
@@ -515,9 +517,9 @@ private fun OverviewScreen(state: UiState, onAccess: () -> Unit, onApps: () -> U
                 entry.policy?.let { record ->
                     val profile = profiles.firstOrNull { it.userId == record.userId }
                     val sameProfile = profile?.available == true && (record.userSerial == null || profile.serialNumber == null || record.userSerial == profile.serialNumber)
-                    HistoryCard(record, state.access == AccessState.READY && !state.busy && sameProfile, onUndo, connected = state.access == AccessState.READY)
+                    HistoryCard(record, state.access == AccessState.READY && !state.busy && sameProfile, onUndo, connected = state.access == AccessState.READY, showProfile = showProfiles)
                 }
-                entry.network?.let { NetworkHistoryCard(it, state.busy, onUndoNetwork) }
+                entry.network?.let { NetworkHistoryCard(it, state.busy, onUndoNetwork, showProfile = showProfiles) }
             }
             if (changes.size > 5) {
                 item {
@@ -612,8 +614,8 @@ private fun AccessPrompt(access: AccessState, onAccess: () -> Unit) {
 }
 
 @Composable
-private fun HistoryCard(record: ChangeRecord, canUndo: Boolean, onUndo: (ChangeRecord) -> Unit, connected: Boolean) {
-    val affectsAllProfiles = record.before.userExempt != record.after.userExempt || record.before.dozeExempt != record.after.dozeExempt
+private fun HistoryCard(record: ChangeRecord, canUndo: Boolean, onUndo: (ChangeRecord) -> Unit, connected: Boolean, showProfile: Boolean = true) {
+    val affectsAllProfiles = showProfile && (record.before.userExempt != record.after.userExempt || record.before.dozeExempt != record.after.dozeExempt)
     var confirmUndo by remember(record.id) { mutableStateOf(false) }
     Card(modifier = Modifier.testTag("history-record-${record.id}"), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -621,7 +623,7 @@ private fun HistoryCard(record: ChangeRecord, canUndo: Boolean, onUndo: (ChangeR
                 AppIcon(record.packageName, 34.dp, userId = record.userId, userSerial = record.userSerial)
                 Column(Modifier.weight(1f)) {
                     Text(record.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${record.profileName} · User ${record.userId}", style = MaterialTheme.typography.labelSmall, color = Cyan)
+                    if (showProfile) Text("${record.profileName} · User ${record.userId}", style = MaterialTheme.typography.labelSmall, color = Cyan)
                     Text(dateTimeLabel(record.timestamp), style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
                 if (record.undone) {
@@ -659,10 +661,12 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
     val listState = rememberLazyListState()
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) focusManager.clearFocus() }
     var profileId by rememberIntPreference("apps.profile", ALL_PROFILES)
+    val showProfiles = state.showWorkProfiles
     val profiles = state.visibleProfiles()
     androidx.compose.runtime.LaunchedEffect(profileId, profiles, state.loading) {
         if (!state.loading && profileId != ALL_PROFILES && profiles.none { it.userId == profileId }) profileId = ALL_PROFILES
     }
+    val effectiveProfileId = if (showProfiles) profileId else android.os.Process.myUid() / 100000
     var query by rememberSaveable { mutableStateOf("") }
     var type by rememberEnumPreference("apps.type", PackageType.USER)
     var packageState by rememberAppsStateFilter()
@@ -673,9 +677,9 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
     var sort by rememberEnumPreference("apps.sort", AppSort.NAME)
     var direction by rememberEnumPreference("apps.direction", SortDirection.ASCENDING)
     val effectiveProcess = if (state.access == AccessState.READY && type != PackageType.UNINSTALLED) process else ProcessFilter.ALL
-    val apps = remember(state.apps, state.uninstalledApps, profileId, query, type, effectiveProcess, sort, direction, packageState, protectionFilter, protection) {
+    val apps = remember(state.apps, state.uninstalledApps, effectiveProfileId, query, type, effectiveProcess, sort, direction, packageState, protectionFilter, protection) {
         ListSorting.apps((state.apps + state.uninstalledApps).filter { app ->
-            (profileId == ALL_PROFILES || app.userId == profileId) && matchesPackage(app, type, query) &&
+            (effectiveProfileId == ALL_PROFILES || app.userId == effectiveProfileId) && matchesPackage(app, type, query) &&
                 matchesAppsState(app, type, packageState) && matchesAppsProtection(protection?.get(app.packageName), protectionFilter) &&
                 when (effectiveProcess) {
                     ProcessFilter.ALL -> true
@@ -727,13 +731,15 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                 add(effectiveProcess.label)
                 if (type != PackageType.UNINSTALLED) add(packageState.label)
                 add("Protection: ${protectionFilter.label}")
-                if (profileId != ALL_PROFILES) add(profiles.firstOrNull { it.userId == profileId }?.name ?: "User $profileId")
+                if (showProfiles && profileId != ALL_PROFILES) add(profiles.firstOrNull { it.userId == profileId }?.name ?: "User $profileId")
                 if (compact) add("Compact")
             }.joinToString(" · ")
             Disclosure("Filters", summary, modifier = Modifier.testTag("apps-filters")) {
                 SortControls("apps", AppSort.entries, sort, direction, onSort = { sort = it }, onDirection = { direction = it })
-                Text("Profile", style = MaterialTheme.typography.labelMedium, color = Muted)
-                ProfileFilters("apps", profiles, profileId) { profileId = it }
+                if (showProfiles) {
+                    Text("Profile", style = MaterialTheme.typography.labelMedium, color = Muted)
+                    ProfileFilters("apps", profiles, profileId) { profileId = it }
+                }
                 Text("Type", style = MaterialTheme.typography.labelMedium, color = Muted)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PackageType.entries.forEach { item ->
@@ -755,7 +761,7 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                 TextButton(onClick = actions.export, enabled = apps.isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("apps-export-list")) { Text("Export list") }
                 if (type == PackageType.UNINSTALLED) {
-                    Text("Not installed for the shown profile. Only packages Android still has a record of are shown; this is not a complete uninstall history.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Text(if (showProfiles) "Not installed for the shown profile. Only packages Android still has a record of are shown; this is not a complete uninstall history." else "Not installed. Only packages Android still has a record of are shown; this is not a complete uninstall history.", style = MaterialTheme.typography.bodySmall, color = Muted)
                 } else if (state.access == AccessState.READY) {
                     Text("Process state", style = MaterialTheme.typography.labelMedium, color = Muted)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -775,7 +781,7 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                 }
             }
         }
-        if (actions.profileWarnings.isNotEmpty()) item {
+        if (showProfiles && actions.profileWarnings.isNotEmpty()) item {
             InfoCard("Profile access", actions.profileWarnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange)
         }
         item {
@@ -783,7 +789,7 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                 type == PackageType.UNINSTALLED -> "Retained by Android"
                 type == PackageType.ALL -> "Installed and retained packages"
                 state.capturedAt != null && state.access == AccessState.READY -> "Snapshot ${timeLabel(state.capturedAt)}"
-                else -> "Installed in the selected profiles"
+                else -> if (showProfiles) "Installed in the selected profiles" else "Installed apps"
             }
             Text("${apps.size} ${if (apps.size == 1) "app" else "apps"} · $scope", style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(vertical = 6.dp))
         }
@@ -808,6 +814,7 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
                     protectionLabel = level?.name?.lowercase()?.replaceFirstChar { it.titlecase() },
                     selectionMode = actions.selectionMode, selected = actions.selection.any { it == AppsSelection.from(app) },
                     selectionRefusal = actions.selectionRefusal(app), current = twoPane && state.isShowing(app),
+                    showProfile = showProfiles,
                     onLongClick = { focusManager.clearFocus(); actions.select(app) },
                     onClick = { focusManager.clearFocus(); if (actions.selectionMode) actions.select(app) else onSelect(app) })
             }
@@ -816,12 +823,12 @@ private fun AppsScreen(state: UiState, onSelect: (AppEntry) -> Unit, onAccess: (
     }
     // Unfolded: the inventory keeps its place on the left while the chosen app opens on the right.
     if (twoPane) Panes(primary = list, secondary = {
-        val pinnedApps = state.apps.filter { app -> state.pins.any { it.matches(app) } }
+        val pinnedApps = state.apps.filter { app -> (effectiveProfileId == ALL_PROFILES || app.userId == effectiveProfileId) && state.pins.any { it.matches(app) } }
         PanePlaceholder(Icons.Rounded.Apps, "Choose an app",
             "Background access, battery optimization, network rules and package details open here, beside the list.") {
             if (pinnedApps.isNotEmpty()) {
                 SectionHeading("Pinned apps")
-                pinnedApps.forEach { app -> AppRow(app, compact = true, onClick = { onSelect(app) }) }
+                pinnedApps.forEach { app -> AppRow(app, compact = true, showProfile = showProfiles, onClick = { onSelect(app) }) }
             }
         }
     }) else list()

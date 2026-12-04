@@ -101,7 +101,8 @@ class SettingsViewModel(
             showFirewallStartPrompt = prefs.getBoolean(Constants.Settings.KEY_SHOW_FIREWALL_START_PROMPT, Constants.Settings.DEFAULT_SHOW_FIREWALL_START_PROMPT),
             confirmRuleChanges = prefs.getBoolean(Constants.Settings.KEY_CONFIRM_RULE_CHANGES, Constants.Settings.DEFAULT_CONFIRM_RULE_CHANGES),
             confirmFirewallStop = prefs.getBoolean(Constants.Settings.KEY_CONFIRM_FIREWALL_STOP, Constants.Settings.DEFAULT_CONFIRM_FIREWALL_STOP),
-            useDynamicColors = prefs.getBoolean(Constants.Settings.KEY_USE_DYNAMIC_COLORS, Constants.Settings.DEFAULT_USE_DYNAMIC_COLORS)
+            useDynamicColors = prefs.getBoolean(Constants.Settings.KEY_USE_DYNAMIC_COLORS, Constants.Settings.DEFAULT_USE_DYNAMIC_COLORS),
+            workProfileSupportEnabled = dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(context)
         )
     }
 
@@ -161,9 +162,21 @@ class SettingsViewModel(
         // emitting default values first, which would cause observers to see a "change"
         loadSystemInfo()
         cleanupOrphanedPreferences()
+        refreshWorkProfileAvailability()
         requestRootPermission()
         requestShizukuPermission()
         refreshUsableModes()
+
+        viewModelScope.launch {
+            var first = true
+            dev.bgcheck.network.utils.WorkProfileSettings.revision.collect {
+                if (first) {
+                    first = false
+                } else {
+                    refreshWorkProfileAvailability()
+                }
+            }
+        }
 
         viewModelScope.launch {
             rootStatus.collect {
@@ -580,6 +593,42 @@ class SettingsViewModel(
     fun setConfirmFirewallStop(confirm: Boolean) {
         _uiState.value = _uiState.value.copy(confirmFirewallStop = confirm)
         saveSetting(Constants.Settings.KEY_CONFIRM_FIREWALL_STOP, confirm)
+    }
+
+    fun refreshWorkProfileAvailability() {
+        viewModelScope.launch {
+            val present = withContext(Dispatchers.IO) {
+                HiddenApiHelper.isWorkProfilePresent(context)
+            }
+            _uiState.value = _uiState.value.copy(
+                workProfilePresent = present,
+                workProfileSupportEnabled = dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(context)
+            )
+        }
+    }
+
+    fun setWorkProfileSupport(enabled: Boolean) {
+        if (_uiState.value.workProfileSupportEnabled == enabled) return
+        _uiState.value = _uiState.value.copy(workProfileSupportEnabled = enabled)
+        dev.bgcheck.network.utils.WorkProfileSettings.setPreferenceEnabled(context, enabled)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    HiddenApiHelper.clearUserCache()
+                    val deps = dev.bgcheck.network.De1984Dependencies.getInstance(context)
+                    deps.packageDataSource.invalidateCache()
+                    deps.notifyPackageDataChanged()
+                }
+                if (firewallManager.isActive()) {
+                    firewallManager.triggerRuleReapplication()
+                    val intent = Intent("dev.bgcheck.network.FIREWALL_RULES_CHANGED")
+                    intent.setPackage(context.packageName)
+                    context.sendBroadcast(intent)
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Failed to update work profile support", e)
+            }
+        }
     }
 
     fun setUseDynamicColors(enabled: Boolean, showRestartDialog: Boolean = false) {
@@ -1457,6 +1506,8 @@ data class SettingsUiState(
     val showFirewallStartPrompt: Boolean = Constants.Settings.DEFAULT_SHOW_FIREWALL_START_PROMPT,
     val confirmRuleChanges: Boolean = Constants.Settings.DEFAULT_CONFIRM_RULE_CHANGES,
     val confirmFirewallStop: Boolean = Constants.Settings.DEFAULT_CONFIRM_FIREWALL_STOP,
+    val workProfilePresent: Boolean = false,
+    val workProfileSupportEnabled: Boolean = Constants.Settings.DEFAULT_WORK_PROFILE_SUPPORT,
     val useDynamicColors: Boolean = Constants.Settings.DEFAULT_USE_DYNAMIC_COLORS,
     val appLanguage: String = Constants.Settings.DEFAULT_APP_LANGUAGE,
 
@@ -1496,7 +1547,10 @@ data class SettingsUiState(
     val pendingModeChange: FirewallMode? = null,
     val showVpnConflictWarning: Boolean = false,
     val vpnPermissionRequired: Boolean = false
-)
+) {
+    val effectiveWorkProfileSupport: Boolean
+        get() = workProfilePresent && workProfileSupportEnabled
+}
 
 data class SystemInfo(
     val deviceModel: String,

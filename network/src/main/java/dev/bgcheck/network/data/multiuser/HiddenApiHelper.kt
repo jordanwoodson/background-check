@@ -316,7 +316,16 @@ object HiddenApiHelper {
         initialized = true
     }
 
-    fun getUsers(context: Context): List<UserProfile> {
+    fun getUsers(context: Context): List<UserProfile> =
+        dev.bgcheck.network.utils.WorkProfileSettings.filterUsers(
+            getAllUsers(context),
+            dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(context),
+        )
+
+    fun isWorkProfilePresent(context: Context): Boolean =
+        dev.bgcheck.network.utils.WorkProfileSettings.isPresent(getAllUsers(context))
+
+    fun getAllUsers(context: Context): List<UserProfile> {
         if (!initialized) initialize()
 
         cachedUsers?.let { cached ->

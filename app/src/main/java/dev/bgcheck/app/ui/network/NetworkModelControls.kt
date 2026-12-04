@@ -37,10 +37,13 @@ internal fun FirewallViewModel.applyBatchNetworkControl(packages: List<NetworkPa
 internal fun RefreshNetworkOnSettingsChange(model: FirewallViewModel, settings: SettingsUiState) {
     var previousPolicy by remember { mutableStateOf(settings.defaultFirewallPolicy) }
     var previousAllowCritical by remember { mutableStateOf(settings.allowCriticalPackageFirewall) }
-    LaunchedEffect(settings.defaultFirewallPolicy, settings.allowCriticalPackageFirewall) {
-        if (previousPolicy != settings.defaultFirewallPolicy) model.refreshDefaultPolicy()
+    var previousWorkProfile by remember { mutableStateOf(settings.effectiveWorkProfileSupport) }
+    LaunchedEffect(settings.defaultFirewallPolicy, settings.allowCriticalPackageFirewall, settings.effectiveWorkProfileSupport) {
+        if (previousWorkProfile != settings.effectiveWorkProfileSupport) model.loadNetworkPackages(forceRefresh = true)
+        else if (previousPolicy != settings.defaultFirewallPolicy) model.refreshDefaultPolicy()
         else if (previousAllowCritical != settings.allowCriticalPackageFirewall) model.repaintForCriticalPackagesSetting()
         previousPolicy = settings.defaultFirewallPolicy
         previousAllowCritical = settings.allowCriticalPackageFirewall
+        previousWorkProfile = settings.effectiveWorkProfileSupport
     }
 }

@@ -35,7 +35,8 @@ import dev.bgcheck.network.domain.model.InternetRecommendations
 internal fun NetworkAppSheet(pkg: NetworkPackage, mainApp: AppEntry?, profileName: String,
     backend: FirewallBackendType?, blockingContext: BlockingContext, granular: Boolean, limited: Boolean,
     hasCellular: Boolean, onDismiss: () -> Unit, onSettings: () -> Unit, onOpenAppSettings: () -> Unit,
-    onAppDetails: (AppEntry) -> Unit, onChange: (NetworkControl, Boolean) -> Unit, pane: Boolean = false) {
+    onAppDetails: (AppEntry) -> Unit, onChange: (NetworkControl, Boolean) -> Unit, pane: Boolean = false,
+    showProfile: Boolean = true) {
     val context = LocalContext.current
     val recommendation = rememberInternetRecommendation(pkg)
     DetailSheetOrPane("network-sheet", pane, onDismiss) {
@@ -45,7 +46,7 @@ internal fun NetworkAppSheet(pkg: NetworkPackage, mainApp: AppEntry?, profileNam
                 AppIcon(pkg.packageName, userId = pkg.userId, userSerial = pkg.userSerial)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(pkg.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                    Text("$profileName · User ${pkg.userId}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (showProfile) Text("$profileName · User ${pkg.userId}", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = onOpenAppSettings, modifier = Modifier.testTag("network-app-settings")) { Icon(Icons.Rounded.Settings, "Android app settings") }
                 // A sheet is swiped away; a pane beside the fold needs its own way out.

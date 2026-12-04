@@ -16,14 +16,14 @@ import dev.bgcheck.app.data.AccessState
 import dev.bgcheck.app.data.ProtectionSummary
 
 @Composable
-fun ProtectionCard(access: AccessState, protection: ProtectionSummary, onNetwork: () -> Unit) {
+fun ProtectionCard(access: AccessState, protection: ProtectionSummary, onNetwork: () -> Unit, showProfiles: Boolean = true) {
     Surface(color = Panel, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().testTag("protection-status")) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Access and protection", style = MaterialTheme.typography.titleMedium)
             ResourceValue("Shizuku access", accessStatusLabel(access))
             ResourceValue("Firewall", protection.status)
             ResourceValue("Active backend", protection.backend)
-            ResourceValue("Profiles in scope", protection.profileScope)
+            if (showProfiles) ResourceValue("Profiles in scope", protection.profileScope)
             Text(protection.detail, style = MaterialTheme.typography.bodySmall, color = if (protection.active) Muted else Orange)
             TextButton(onClick = onNetwork) { Text("Manage firewall") }
         }

@@ -53,11 +53,14 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
         pins = PinnedApp.decode(inspectionPreferences.getString("pins", null)),
         monitorIntervalMs = inspectionPreferences.getLong("monitor.interval", 5_000).takeIf { it in setOf(3_000L, 5_000L, 10_000L) } ?: 5_000,
         batteryComparison = comparisonStore.load(),
+        workProfileSupportEnabled = dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(application),
     ))
     val state = mutableState.asStateFlow()
 
     private val profileReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            dev.bgcheck.network.data.multiuser.HiddenApiHelper.clearUserCache()
+            dev.bgcheck.network.utils.WorkProfileSettings.notifyChanged()
             detailRevision++
             detailJob?.cancel(); diagnosticsJob?.cancel()
             mutableState.update { it.copy(policy = null, diagnostics = null) }
@@ -77,9 +80,30 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
             val manager = networkDependencies.firewallManager
             combine(manager.firewallState, manager.firewallHealth,
                 dev.bgcheck.network.domain.firewall.NetworkPolicySupport.fullBlocking,
-                state.map { it.profiles }.distinctUntilChanged(), manager.activeBackendType) { lifecycle, health, npmFull, profiles, activeBackend ->
-                ProtectionSummary.from(lifecycle, health, profiles, Process.myUid() / 100000, npmFull, activeBackend)
+                state.map { it.profiles to it.showWorkProfiles }.distinctUntilChanged(), manager.activeBackendType) { lifecycle, health, npmFull, (profiles, showProfiles), activeBackend ->
+                ProtectionSummary.from(lifecycle, health, profiles, Process.myUid() / 100000, npmFull, activeBackend, showProfiles)
             }.collect { summary -> mutableState.update { it.copy(protection = summary) } }
+        }
+        viewModelScope.launch {
+            var first = true
+            dev.bgcheck.network.utils.WorkProfileSettings.revision.collect {
+                if (first) {
+                    first = false
+                } else {
+                    val enabled = dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(application)
+                    val ownUserId = Process.myUid() / 100000
+                    mutableState.update { old ->
+                        val dropSelected = !enabled && old.selected?.userId?.let { it != ownUserId } == true
+                        old.copy(
+                            workProfileSupportEnabled = enabled,
+                            selected = if (dropSelected) null else old.selected,
+                            policy = if (dropSelected) null else old.policy,
+                            diagnostics = if (dropSelected) null else old.diagnostics,
+                        )
+                    }
+                    refresh()
+                }
+            }
         }
         viewModelScope.launch {
             networkDependencies.networkChangeHistory.records.collect { records ->
@@ -322,6 +346,8 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
                             it.key == prior.key && it.uid == prior.uid && it.profile.serialNumber == prior.profile.serialNumber
                         } }
                         old.copy(apps = merged, uninstalledApps = uninstalledApps, profiles = result.profiles,
+                            workProfilePresent = result.workProfilePresent,
+                            workProfileSupportEnabled = dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(getApplication()),
                             battery = battery, loading = false,
                             capturedAt = snapshots.values.maxOfOrNull { it.capturedAt }.takeIf { connected },
                             warnings = result.warnings + snapshots.flatMap { (id, snapshot) -> snapshot.warnings.map {
@@ -432,8 +458,8 @@ class BackgroundViewModel(application: Application) : AndroidViewModel(applicati
                     val description = when(action) {
                         ControlAction.ALLOW_BACKGROUND -> "Background activity allowed"
                         ControlAction.RESTRICT_BACKGROUND -> "Background activity restricted"
-                        ControlAction.EXEMPT_DOZE -> "Doze exemption added across profiles"
-                        ControlAction.OPTIMIZE_DOZE -> "Doze exemption removed across profiles"
+                        ControlAction.EXEMPT_DOZE -> if (state.value.showWorkProfiles) "Doze exemption added across profiles" else "Doze exemption added"
+                        ControlAction.OPTIMIZE_DOZE -> if (state.value.showWorkProfiles) "Doze exemption removed across profiles" else "Doze exemption removed"
                     }
                     lateinit var pending: ChangeRecord
                     val after = engine(app.userId).apply(verifiedApp(app), before, action) { verifiedBefore, intended ->

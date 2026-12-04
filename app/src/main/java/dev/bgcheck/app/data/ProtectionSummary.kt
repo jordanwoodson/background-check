@@ -10,7 +10,8 @@ data class ProtectionSummary(
 ) {
     companion object {
         fun from(state: FirewallState, health: FirewallHealth, profiles: List<AndroidProfile>, ownUserId: Int,
-            npmFullBlocking: Boolean, activeBackend: FirewallBackendType? = (state as? FirewallState.Running)?.backend): ProtectionSummary {
+            npmFullBlocking: Boolean, activeBackend: FirewallBackendType? = (state as? FirewallState.Running)?.backend,
+            showProfiles: Boolean = profiles.size > 1): ProtectionSummary {
             val type = activeBackend
             val backend = when (type) {
                 FirewallBackendType.VPN -> "Local VPN"
@@ -26,13 +27,13 @@ data class ProtectionSummary(
             if (state is FirewallState.Stopped) return ProtectionSummary("Off", backend, "None", "Saved firewall rules are not active.")
             if (type == null) return ProtectionSummary("Checking", backend, "Not verified", "Waiting for the active firewall backend.")
             val reachable = profiles.filter { it.available && type?.reachesUser(it.userId, ownUserId) == true }
-            val excluded = profiles.filterNot { it in reachable }
+            val excluded = if (showProfiles) profiles.filterNot { it in reachable } else emptyList()
             val scope = reachable.joinToString { it.name }.ifEmpty { "No available profiles verified" }
             val limitation = when {
-                type == FirewallBackendType.VPN -> "VPN protects only the profile running Background Check."
+                type == FirewallBackendType.VPN -> if (showProfiles) "VPN protects only the profile running Background Check." else "VPN filters traffic in user space on this device."
                 type == FirewallBackendType.NETWORK_POLICY_MANAGER && !npmFullBlocking -> "Only metered background data for application UIDs is restricted on this device."
                 type == FirewallBackendType.NETWORK_POLICY_MANAGER -> "Application UID rules only; core system UIDs are outside this backend's scope."
-                type == FirewallBackendType.CONNECTIVITY_MANAGER -> "Application UID rules; supported profiles depend on Android access."
+                type == FirewallBackendType.CONNECTIVITY_MANAGER -> if (showProfiles) "Application UID rules; supported profiles depend on Android access." else "Application UID rules via Android connectivity firewall."
                 else -> "Saved rules apply within this backend's supported scope."
             }
             val detail = limitation + if (excluded.isEmpty()) "" else " Outside active scope: ${excluded.joinToString { it.name }}."

@@ -63,6 +63,7 @@ internal fun NetworkSettingsScreen(onBack: () -> Unit) {
     BackHandler(enabled = !logs, onBack = onBack)
     LifecycleResumeEffect(model) {
         model.refreshUsableModes()
+        model.refreshWorkProfileAvailability()
         model.checkBootProtectionAvailability()
         model.loadCaptivePortalSettings()
         permissions.refreshPermissions()
@@ -150,6 +151,19 @@ internal fun NetworkSettingsScreen(onBack: () -> Unit) {
                         if (state.bootProtection && !state.bootProtectionAvailable) NetworkSettingsAction("Retry removal", "Request root again and try to remove the boot script. Your phone will restart after removal.", "network-settings-boot-retry", !state.bootProtectionRemovalInProgress) { warning = "boot-retry" }
                     }
                 }
+                item(key = "work-profiles") {
+                    NetworkSettingsCard("Work profiles") {
+                        NetworkSettingsToggle(
+                            title = "Work profile support",
+                            description = if (!state.workProfilePresent) "No work profile detected on this device."
+                            else "Show work-profile apps, profile filters and profile labels across Background Check.",
+                            checked = state.effectiveWorkProfileSupport,
+                            tag = "network-settings-work-profiles",
+                            enabled = state.workProfilePresent && !state.isLoading,
+                            onChange = model::setWorkProfileSupport,
+                        )
+                    }
+                }
                 item(key = "behaviour") {
                     NetworkSettingsCard("Behavior") {
                         NetworkSettingsToggle("New-app notifications", "Notify when a newly installed app needs a firewall rule.", state.newAppNotifications, "network-settings-new-apps", onChange = model::setNewAppNotifications)
@@ -169,8 +183,8 @@ internal fun NetworkSettingsScreen(onBack: () -> Unit) {
                     NetworkSettingsCard("Backup and restore") {
                         NetworkSettingsAction("Back up firewall rules", "Save a JSON backup of your rules.", "network-settings-backup", !state.isLoading, backup.backup)
                         NetworkSettingsAction("Restore firewall rules", "Preview a JSON backup, then merge or replace your rules.", "network-settings-restore", !state.isLoading, backup.restore)
-                        NetworkSettingsAction("Export retained-package list", "Save removed system packages with their profile identities.", "network-settings-export-packages", (hasRoot || hasShizuku) && !state.isLoading, backup.export)
-                        NetworkSettingsAction("Import retained-package list", "Preview apps to uninstall from the profiles in a saved list.", "network-settings-import-packages", (hasRoot || hasShizuku) && !state.isLoading, backup.import)
+                        NetworkSettingsAction("Export retained-package list", if (state.effectiveWorkProfileSupport) "Save removed system packages with their profile identities." else "Save removed system packages.", "network-settings-export-packages", (hasRoot || hasShizuku) && !state.isLoading, backup.export)
+                        NetworkSettingsAction("Import retained-package list", if (state.effectiveWorkProfileSupport) "Preview apps to uninstall from the profiles in a saved list." else "Preview apps to uninstall from a saved list.", "network-settings-import-packages", (hasRoot || hasShizuku) && !state.isLoading, backup.import)
                         if (!hasRoot && !hasShizuku) Text("Package-list export and import require root or Shizuku access. Connect in the Access tab.", style = MaterialTheme.typography.bodySmall, color = Orange)
                     }
                 }

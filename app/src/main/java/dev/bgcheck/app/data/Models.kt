@@ -120,7 +120,17 @@ data class UiState(
     val networkChanges: List<dev.bgcheck.network.domain.model.NetworkChangeRecord> = emptyList(),
     val batteryComparison: BatteryComparisonSession? = null,
     val batteryComparisonLoading: Boolean = false,
-)
+    val workProfilePresent: Boolean = false,
+    val workProfileSupportEnabled: Boolean = true,
+) {
+    /** True only when work-profile support is enabled and more than one profile is present. */
+    val showWorkProfiles: Boolean
+        get() = workProfileSupportEnabled && (
+            workProfilePresent ||
+                profiles.size > 1 ||
+                (apps + uninstalledApps).mapTo(hashSetOf()) { it.userId }.size > 1
+            )
+}
 fun bucketLabel(bucket: Int?): String = when (bucket) {
     5 -> "Exempt"; 10 -> "Active"; 20 -> "Working set"; 30 -> "Frequent"
     40 -> "Rare"; 45 -> "Restricted"; 50 -> "Never used"

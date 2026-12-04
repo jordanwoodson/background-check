@@ -81,6 +81,10 @@ class NetworkLogicTest {
             networkFilterSummary(FirewallFilterState("System", "Blocked", true, "user:10:9"), choices, true))
         assertEquals("All apps · Any access · All profiles", networkFilterSummary(FirewallFilterState("All", null, false),
             networkProfileChoices(emptyList(), "All"), false))
+        assertEquals("All apps · Any access", networkFilterSummary(FirewallFilterState("All", null, false),
+            choices, false, showProfiles = false))
+        assertEquals("System apps · Blocked · Internet-capable only · Compact",
+            networkFilterSummary(FirewallFilterState("System", "Blocked", true, "user:10:9"), choices, true, showProfiles = false))
     }
 
     @Test fun storedFiltersSelectChipsRegardlessOfCaseAndSendCanonicalValues() {

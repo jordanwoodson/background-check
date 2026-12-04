@@ -138,7 +138,7 @@ internal fun InfoCard(title: String, message: String, icon: ImageVector, modifie
 internal fun AppRow(app: AppEntry, modifier: Modifier = Modifier, sort: AppSort = AppSort.NAME,
     onLongClick: (() -> Unit)? = null, selectionMode: Boolean = false, selected: Boolean = false,
     compact: Boolean = false, protectionLabel: String? = null,
-    selectionRefusal: String? = null, current: Boolean = false, onClick: () -> Unit) {
+    selectionRefusal: String? = null, current: Boolean = false, showProfile: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Surface(modifier = modifier.testTag("app-row-${app.key}").alpha(if (selectionMode && selectionRefusal != null && !selected) 0.6f else 1f).clip(shape)
         .combinedClickable(role = if (selectionMode) Role.Checkbox else Role.Button, onClick = onClick,
@@ -157,7 +157,7 @@ internal fun AppRow(app: AppEntry, modifier: Modifier = Modifier, sort: AppSort 
             AppIcon(app.packageName, size = if (compact) 36.dp else 46.dp, userId = app.userId, userSerial = app.profile.serialNumber)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                ProfileLabel(app.profile)
+                if (showProfile) ProfileLabel(app.profile)
                 if (!compact) Text(app.description.text, style = MaterialTheme.typography.bodySmall, color = Foreground,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text("Cana: ${app.debloatRecommendation.rating.label}",

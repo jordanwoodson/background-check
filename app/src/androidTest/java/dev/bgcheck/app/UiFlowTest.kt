@@ -27,9 +27,11 @@ class UiFlowTest {
                 state.apps.any { it.packageName == fixturePackage }
         }
         compose.onNodeWithText("Apps", useUnmergedTree = false).performClick()
-        compose.openAppFilters()
-        compose.onNodeWithTag("apps-list").performScrollToNode(hasTestTag("apps-profile-0"))
-        compose.onNodeWithTag("apps-profile-0").performClick()
+        if (model.state.value.showWorkProfiles) {
+            compose.openAppFilters()
+            compose.onNodeWithTag("apps-list").performScrollToNode(hasTestTag("apps-profile-0"))
+            compose.onNodeWithTag("apps-profile-0").performClick()
+        }
         compose.onNode(hasSetTextAction()).performTextInput(fixturePackage)
         compose.onNode(hasSetTextAction()).performImeAction()
         compose.waitUntil(20_000) {

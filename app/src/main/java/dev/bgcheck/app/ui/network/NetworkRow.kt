@@ -28,7 +28,7 @@ import dev.bgcheck.network.domain.model.NetworkPackage
 internal fun NetworkRow(pkg: NetworkPackage, compact: Boolean,
     backend: FirewallBackendType?, blockingContext: BlockingContext, hasCellular: Boolean, limited: Boolean,
     selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit,
-    onToggle: (NetworkControl) -> Unit, current: Boolean = false) {
+    onToggle: (NetworkControl) -> Unit, current: Boolean = false, showProfiles: Boolean = true) {
     val enabled = selectionRefusal(pkg, backend, blockingContext) == null
     val large = LocalDensity.current.fontScale > 1.3f
     Surface(color = if (current) PanelRaised else Panel, contentColor = Foreground, shape = RoundedCornerShape(24.dp),
@@ -67,7 +67,7 @@ internal fun NetworkRow(pkg: NetworkPackage, compact: Boolean,
                 AppIcon(pkg.packageName, if (compact) 36.dp else 46.dp, pkg.userId, pkg.userSerial)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(pkg.name, style = MaterialTheme.typography.titleMedium)
-                    if (compact && (pkg.isWorkProfile || pkg.isCloneProfile)) {
+                    if (compact && showProfiles && (pkg.isWorkProfile || pkg.isCloneProfile)) {
                         Text(networkProfileLabel(pkg), style = MaterialTheme.typography.bodySmall, color = Muted)
                     }
                     if (!compact) {
@@ -84,8 +84,8 @@ internal fun NetworkRow(pkg: NetworkPackage, compact: Boolean,
                     verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (large) 1 else 2) {
                     FlowRow(Modifier.weight(1f).align(Alignment.CenterVertically),
                         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (pkg.isWorkProfile) NetworkBadge("Work")
-                        if (pkg.isCloneProfile) NetworkBadge("Clone")
+                        if (showProfiles && pkg.isWorkProfile) NetworkBadge("Work")
+                        if (showProfiles && pkg.isCloneProfile) NetworkBadge("Clone")
                         if (pkg.isSystemCritical) NetworkBadge("System-critical")
                         if (pkg.isVpnApp) NetworkBadge("VPN")
                         if (pkg.permissionsKnown && !pkg.hasInternetPermission) NetworkBadge("No internet")

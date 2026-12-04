@@ -38,10 +38,19 @@ class AppInventory(private val context: Context) {
     suspend fun read(): AppInventoryResult = withContext(Dispatchers.IO) {
         CanaDebloatGuide.preload()
         val helper = dev.bgcheck.network.data.multiuser.HiddenApiHelper
-        // The host grants permission through its own bridge; refresh Network's separate status
-        // before asking its package service to read another profile.
-        dev.bgcheck.network.De1984Dependencies.getInstance(context).shizukuManager.checkShizukuStatus()
-        helper.awaitCrossUserPermission(context)
+        helper.clearUserCache()
+        val allUsers = helper.getAllUsers(context)
+        val workProfilePresent = dev.bgcheck.network.utils.WorkProfileSettings.isPresent(allUsers)
+        val workProfileActive = dev.bgcheck.network.utils.WorkProfileSettings.isEffective(
+            workProfilePresent,
+            dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(context),
+        )
+        if (workProfileActive) {
+            // The host grants permission through its own bridge; refresh Network's separate status
+            // before asking its package service to read another profile.
+            dev.bgcheck.network.De1984Dependencies.getInstance(context).shizukuManager.checkShizukuStatus()
+            helper.awaitCrossUserPermission(context)
+        }
         val profiles = profiles()
         helper.clearInstalledAppsCache()
         val warnings = mutableListOf<String>()
@@ -95,7 +104,7 @@ class AppInventory(private val context: Context) {
             }
         }
         AppInventoryResult(PackageAssociations.enrich(entries).sortedWith(compareBy({ it.label.lowercase() }, { it.key })),
-            profiles, warnings)
+            profiles, warnings, workProfilePresent = workProfilePresent)
     }
 
     private fun protectedPackages(profileContext: Context?): Map<String, String> {
@@ -146,4 +155,9 @@ class AppInventory(private val context: Context) {
     }
 }
 
-data class AppInventoryResult(val apps: List<AppEntry>, val profiles: List<AndroidProfile>, val warnings: List<String>)
+data class AppInventoryResult(
+    val apps: List<AppEntry>,
+    val profiles: List<AndroidProfile>,
+    val warnings: List<String>,
+    val workProfilePresent: Boolean = false,
+)

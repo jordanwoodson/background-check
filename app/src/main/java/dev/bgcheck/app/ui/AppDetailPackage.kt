@@ -41,7 +41,7 @@ import dev.bgcheck.network.presentation.viewmodel.PackagesViewModel
 @Composable
 internal fun AppDetailPackage(app: AppEntry, profileAvailable: Boolean, unavailableReason: String?, busy: Boolean,
     onReviewAccess: () -> Unit, onSettings: () -> Unit, onAction: (Package, PackageAction) -> Unit,
-    allowCriticalUninstall: Boolean, model: PackagesViewModel, revision: Int) {
+    allowCriticalUninstall: Boolean, model: PackagesViewModel, revision: Int, showProfile: Boolean = true) {
     val data = rememberAppDetailPackage(app, model, revision)
     val pkg = data.pkg
     val root by model.rootManager.rootStatus.collectAsStateWithLifecycle()
@@ -99,7 +99,7 @@ internal fun AppDetailPackage(app: AppEntry, profileAvailable: Boolean, unavaila
                 TextButton(onClick = onSettings) { Text("Firewall settings") }
             }
             OutlinedButton(onClick = { confirm(PackageAction.UNINSTALL) }, enabled = enabled && PackageAction.UNINSTALL in policy.actions,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Uninstall for this profile") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (showProfile) "Uninstall for this profile" else "Uninstall") }
         } else {
             OutlinedButton(onClick = { confirm(PackageAction.REINSTALL) }, enabled = enabled,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Reinstall") }
@@ -110,7 +110,7 @@ internal fun AppDetailPackage(app: AppEntry, profileAvailable: Boolean, unavaila
         val kind = requireNotNull(confirmationKind)
         val allowed = reason == null && !busy && action in policy.actions && currentIdentity == confirmationIdentity &&
             kind == packageConfirmation(action, policy, type)
-        AppDetailPackageConfirmation(app, data, kind, allowed,
+        AppDetailPackageConfirmation(app, data, kind, allowed, showProfile,
             onDismiss = { confirmation = null }, onConfirm = {
                 confirmation = null
                 pkg?.let { onAction(it, action) }
@@ -120,7 +120,7 @@ internal fun AppDetailPackage(app: AppEntry, profileAvailable: Boolean, unavaila
 
 @Composable
 private fun AppDetailPackageConfirmation(app: AppEntry, data: AppDetailPackageData, kind: PackageConfirmation,
-    allowed: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    allowed: Boolean, showProfile: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var typed by rememberSaveable(app.key, kind) { mutableStateOf("") }
     val word = stringResource(R.string.uninstall_dialog_confirm_word)
     val effects = data.affects.joinToString("\n") { "• $it" }
@@ -152,9 +152,9 @@ private fun AppDetailPackageConfirmation(app: AppEntry, data: AppDetailPackageDa
         title = { Text("$verb ${app.label}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Profile: ${app.profile.displayLabel()}")
+                if (showProfile) Text("Profile: ${app.profile.displayLabel()}")
                 Text(message)
-                if (verb == "Uninstall" || verb == "Reinstall") Text("This changes only the selected Android profile.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                if (showProfile && (verb == "Uninstall" || verb == "Reinstall")) Text("This changes only the selected Android profile.", style = MaterialTheme.typography.bodySmall, color = Muted)
                 if (kind == PackageConfirmation.UNINSTALL_ESSENTIAL) {
                     OutlinedTextField(value = typed, onValueChange = { typed = it }, label = { Text("Type $word") },
                         singleLine = true, modifier = Modifier.fillMaxWidth().testTag("app-detail-uninstall-confirmation"))

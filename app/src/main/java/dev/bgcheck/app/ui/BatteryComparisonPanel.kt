@@ -35,6 +35,7 @@ internal fun BatteryComparisonPanel(
     loading: Boolean,
     canSample: Boolean,
     profileId: Int = ALL_PROFILES,
+    showProfiles: Boolean = true,
     onStart: () -> Unit,
     onCompare: () -> Unit,
     onClear: () -> Unit,
@@ -86,11 +87,11 @@ internal fun BatteryComparisonPanel(
         if (session?.later != null && result?.unavailableReason == null) {
             Disclosure("Interval changes", "${rows.size} UIDs · estimated mAh, CPU, wakelocks and traffic") {
                 OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Search comparison") }, supportingText = { Text("App, package, profile or UID") }, singleLine = true)
-                if (rows.isEmpty()) SourceNote("No UID readings match this profile and search.")
+                    label = { Text("Search comparison") }, supportingText = { Text(if (showProfiles) "App, package, profile or UID" else "App, package or UID") }, singleLine = true)
+                if (rows.isEmpty()) SourceNote(if (showProfiles) "No UID readings match this profile and search." else "No UID readings match this search.")
                 rows.take(limit).forEach { row ->
                     key(row.uid) {
-                        ComparisonUid(row)
+                        ComparisonUid(row, showProfiles)
                         HorizontalDivider(color = Outline)
                     }
                 }
@@ -108,7 +109,8 @@ internal fun BatteryComparisonPanel(
         }
         Disclosure("How to read this comparison", "UID estimates and identity safeguards") {
             SourceNote("Changes are differences between cumulative Android battery statistics. Estimated mAh is not a direct energy measurement and does not prove that a setting caused a change. Charging and usage can affect the interval.")
-            SourceNote("Each UID is counted once. Apps sharing a UID share its measurements; the comparison cannot split usage between them. Personal and work profiles remain separate, and the selected profile filter applies to these results.")
+            SourceNote("Each UID is counted once. Apps sharing a UID share its measurements; the comparison cannot split usage between them." +
+                if (showProfiles) " Personal and work profiles remain separate, and the selected profile filter applies to these results." else "")
             SourceNote("Missing counters stay unavailable. A history reset, backwards counter, unavailable profile, changed package membership, or unverified installation identity prevents comparison. Restart after a reset or reinstall. Elapsed interval uses device uptime, including sleep, when both samples share a verified boot. A recorded clock span is shown separately when elapsed duration cannot be verified.")
             SourceNote("Partial wakelocks can keep the CPU awake. Their duration is not energy use; CPU time can exceed elapsed time on multiple cores.")
         }
@@ -116,7 +118,7 @@ internal fun BatteryComparisonPanel(
 }
 
 @Composable
-private fun ComparisonUid(row: BatteryComparisonRow) {
+private fun ComparisonUid(row: BatteryComparisonRow, showProfiles: Boolean = true) {
     val identity = row.identity
     val packages = identity?.packages.orEmpty()
     val title = packages.firstOrNull()?.label?.let {
@@ -124,7 +126,7 @@ private fun ComparisonUid(row: BatteryComparisonRow) {
     } ?: "Unattributed UID"
     Disclosure("$title · UID ${row.uid}", row.unavailableReason ?: mahLabel(row.delta?.estimatedMah)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SourceNote("${identity?.profileName ?: "User ${row.uid / 100000}"} · user ${row.uid / 100000} · UID ${row.uid}")
+            SourceNote(if (showProfiles) "${identity?.profileName ?: "User ${row.uid / 100000}"} · user ${row.uid / 100000} · UID ${row.uid}" else "UID ${row.uid}")
             identity?.packages.orEmpty().forEach { SourceNote(it.packageName, technical = true) }
             if (identity != null && identity.packages.size > 1) SourceNote("Shared UID: these packages share every measurement below.")
             row.unavailableReason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Orange) }

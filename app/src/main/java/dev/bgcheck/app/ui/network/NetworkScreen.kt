@@ -99,9 +99,10 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val profiles by produceState(emptyList<HiddenApiHelper.UserProfile>(), resumeVersion, state.hasWorkProfile, state.hasCloneProfile, state.isLoadingData) {
+    val profiles by produceState(emptyList<HiddenApiHelper.UserProfile>(), resumeVersion, state.hasWorkProfile, state.hasCloneProfile, state.isLoadingData, settings.effectiveWorkProfileSupport) {
         value = withContext(Dispatchers.IO) { HiddenApiHelper.getUsers(context) }
     }
+    val showProfiles = settings.effectiveWorkProfileSupport
     val profileChoices = networkProfileChoices(profiles.map { ProfileChoice(ProfileFilter.key(it.userId, it.serialNumber), "${it.displayName} (user ${it.userId})") }, state.filterState.profileFilter)
     val notificationsEnabled = remember(resumeVersion, health) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
     val selection = selectionEntries.mapNotNull(NetworkSelection::decode)
@@ -232,7 +233,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("network-firewall-switch").semantics { contentDescription = "Firewall ${if (state.isFirewallEnabled) "on" else "off"}" }, colors = SwitchDefaults.colors(checkedThumbColor = Green, checkedTrackColor = Green.copy(alpha = 0.2f)))
                         }
                         ResourceValue("Active backend", mainState.protection.backend)
-                        ResourceValue("Profiles in scope", mainState.protection.profileScope)
+                        if (showProfiles) ResourceValue("Profiles in scope", mainState.protection.profileScope)
                         Text(mainState.protection.detail, color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -271,7 +272,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                 }
             }
             if (limited) item { InfoCard("Limited protection", stringResource(R.string.network_policy_limited), Icons.Rounded.WarningAmber, accent = Orange) }
-            if (state.profileWarnings.isNotEmpty()) item { InfoCard("Profile access", state.profileWarnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
+            if (showProfiles && state.profileWarnings.isNotEmpty()) item { InfoCard("Profile access", state.profileWarnings.joinToString("\n"), Icons.Rounded.WarningAmber, accent = Orange) }
             item {
                 if (selectionMode) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${selection.size} selected", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -286,14 +287,14 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                     shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Panel, focusedContainerColor = Panel, unfocusedBorderColor = Comment, focusedBorderColor = Purple))
             }
             item {
-                Disclosure("Filters", networkFilterSummary(state.filterState, profileChoices, compact), modifier = Modifier.testTag("network-filters")) {
+                Disclosure("Filters", networkFilterSummary(state.filterState, profileChoices, compact, showProfiles = showProfiles), modifier = Modifier.testTag("network-filters")) {
                     NetworkChips(networkPackageTypeChoices, state.filterState.packageType, model::setPackageTypeFilter)
                     NetworkChips(networkAccessChoices, state.filterState.networkState ?: "Any") {
                         model.setNetworkStateFilter(it.takeUnless { value -> networkFilterMatches(value, "Any") })
                     }
                     FilterChip(selected = state.filterState.internetOnly, onClick = { model.setInternetOnlyFilter(!state.filterState.internetOnly) },
                         label = { Text("Internet-capable only") }, modifier = Modifier.heightIn(min = 48.dp), colors = appFilterColors())
-                    NetworkChips(profileChoices, state.filterState.profileFilter, model::setProfileFilter)
+                    if (showProfiles) NetworkChips(profileChoices, state.filterState.profileFilter, model::setProfileFilter)
                     NetworkChips(listOf(ProfileChoice("comfortable", "Comfortable"), ProfileChoice("compact", "Compact")), if (compact) "compact" else "comfortable") {
                         compact = networkFilterMatches(it, "compact")
                         CompactListPreferences.save(context, NetworkList.FIREWALL, compact)
@@ -316,7 +317,8 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
                         focus.clearFocus()
                         if (selectionMode) select(pkg) else { settingsOpen = false; selectedSheet = NetworkSelection(pkg.id, pkg.identity).encode() }
                     }, onLongClick = { focus.clearFocus(); select(pkg) }, onToggle = { quickToggle(pkg, it) },
-                    current = twoPane && sheetPackage?.let { it.id == pkg.id && it.identity == pkg.identity } == true)
+                    current = twoPane && sheetPackage?.let { it.id == pkg.id && it.identity == pkg.identity } == true,
+                    showProfiles = showProfiles)
             }
         }
     }
@@ -331,7 +333,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
             onOpenAppSettings = { onOpenAppSettings(mainApp ?: AppEntry(sheetPackage.packageName, sheetPackage.name, sheetPackage.uid.takeIf { it >= 0 } ?: sheetPackage.userId * 100000,
                 sheetPackage.type == dev.bgcheck.network.domain.model.PackageType.SYSTEM,
                 profile = AndroidProfile(sheetPackage.userId, profileName, sheetPackage.isWorkProfile, sheetPackage.userSerial))) },
-            onAppDetails = onAppDetails, onChange = { control, blocked -> apply(RuleChange(sheetPackage, control, blocked)) }, pane = twoPane)
+            onAppDetails = onAppDetails, onChange = { control, blocked -> apply(RuleChange(sheetPackage, control, blocked)) }, pane = twoPane, showProfile = showProfiles)
     } } else null
     val batchRules: (@Composable () -> Unit)? = if (batchOpen && selectedPackages.isNotEmpty()) { {
         NetworkBatchSheet(selectedPackages, granular, limited, hasCellular,
@@ -362,7 +364,7 @@ internal fun NetworkScreen(mainState: UiState, snackbar: SnackbarHostState, requ
         dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } })
     confirmRule?.let { change ->
         AlertDialog(onDismissRequest = { confirmRule = null }, title = { Text("${if (change.blocked) "Block" else "Allow"} ${change.control.label.lowercase()}?") },
-            text = { Text("Change ${change.control.label.lowercase()} access for ${change.pkg.name} in User ${change.pkg.userId}.") }, containerColor = Panel,
+            text = { Text("Change ${change.control.label.lowercase()} access for ${change.pkg.name}${if (showProfiles) " in User ${change.pkg.userId}" else ""}.") }, containerColor = Panel,
             confirmButton = { TextButton(onClick = { confirmRule = null; apply(change) }) { Text(if (change.blocked) "Block" else "Allow") } },
             dismissButton = { TextButton(onClick = { confirmRule = null }) { Text("Cancel") } })
     }

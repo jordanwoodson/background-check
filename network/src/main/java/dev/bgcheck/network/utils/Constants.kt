@@ -124,6 +124,7 @@ object Constants {
         const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_CONFIRM_RULE_CHANGES = "confirm_rule_changes"
         const val KEY_CONFIRM_FIREWALL_STOP = "confirm_firewall_stop"
+        const val KEY_WORK_PROFILE_SUPPORT = "work_profile_support"
 
         // Last filter selection on each list screen, so it survives a restart (issue #71).
         // These hold the INTERNAL values ("user", "Work", ...), never the translated chip text,
@@ -170,6 +171,7 @@ object Constants {
          * so it stays behind a confirmation unless the user deliberately turns that off (issue #91).
          */
         const val DEFAULT_CONFIRM_FIREWALL_STOP = true
+        const val DEFAULT_WORK_PROFILE_SUPPORT = true
 
     }
 

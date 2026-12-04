@@ -269,9 +269,15 @@ class PackagesViewModel(
         // saying the filter had been ignored. The two real defects were never the empty list. They
         // were that the saved filter got overwritten, and that the chip could vanish leaving no way
         // out - and both are fixed where they happen.
-        result = result.filter {
-            dev.bgcheck.network.domain.model.ProfileFilter.matches(
-                filterState.profileFilter, it.userId, it.userSerial, it.isWorkProfile, it.isCloneProfile)
+        val workProfileActive = dev.bgcheck.network.utils.WorkProfileSettings.isEffective(
+            dev.bgcheck.network.data.multiuser.HiddenApiHelper.isWorkProfilePresent(getApplication()),
+            dev.bgcheck.network.utils.WorkProfileSettings.isPreferenceEnabled(getApplication()),
+        )
+        if (workProfileActive) {
+            result = result.filter {
+                dev.bgcheck.network.domain.model.ProfileFilter.matches(
+                    filterState.profileFilter, it.userId, it.userSerial, it.isWorkProfile, it.isCloneProfile)
+            }
         }
 
         if (filterState.packageState != null) {

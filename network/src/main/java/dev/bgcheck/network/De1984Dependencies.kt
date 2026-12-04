@@ -85,6 +85,7 @@ class De1984Dependencies(private val context: Context) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, intent: android.content.Intent) {
                 dev.bgcheck.network.data.multiuser.HiddenApiHelper.clearUserCache()
+                dev.bgcheck.network.utils.WorkProfileSettings.notifyChanged()
                 packageDataSource.invalidateCache()
                 notifyPackageDataChanged()
                 applicationScope.launch(Dispatchers.IO) {

@@ -201,6 +201,76 @@ class WorkProfileUiTest {
         compose.runOnIdle { assertEquals(workApp.key, opened?.key) }
     }
 
+    @Test fun singleProfileHidesWorkProfileUiAcrossScreens() {
+        compose.setContent {
+            BackgroundCheckTheme {
+                BackgroundCheckApp(
+                    state = UiState(access = AccessState.READY, loading = false,
+                        apps = listOf(personalApp), profiles = listOf(personal),
+                        workProfilePresent = false, workProfileSupportEnabled = true,
+                        resources = ResourceSnapshot(
+                            processes = listOf(ProcessResource(41, 1, personalApp.uid, "u0_a421", "Personal worker", "", "S", 2.0, 100, 200)),
+                            processesKnown = true, cpuPercent = 12.0,
+                        )),
+                    onRefresh = {}, onConnect = {}, onSelect = {}, onDismissDetail = {},
+                    onAction = {}, onUndo = {}, onOpenAppSettings = {}, onOpenShizuku = {},
+                    onOpenWirelessSettings = {}, onClearMessage = {}, onRefreshResources = {},
+                    onRefreshEnergy = {}, onSetMonitorPaused = {}, onSetMonitorInterval = {},
+                    onMonitorVisible = {}, onForceStop = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("overview-profile-all").assertDoesNotExist()
+        compose.onNodeWithTag("overview-profile-0").assertDoesNotExist()
+        compose.onNodeWithText("Profiles in scope").assertDoesNotExist()
+        compose.onNodeWithText("Personal · User 0").assertDoesNotExist()
+        compose.onNodeWithText("Apps", substring = false).performClick()
+        compose.openAppFilters()
+        compose.onNodeWithTag("apps-profile-all").assertDoesNotExist()
+        compose.onNodeWithTag("apps-profile-0").assertDoesNotExist()
+        compose.onNodeWithText("Personal · User 0").assertDoesNotExist()
+        compose.onNodeWithText("Monitor", substring = false).performClick()
+        compose.onNodeWithText("Profiles and scope").assertDoesNotExist()
+        compose.onNodeWithText("Personal · User 0").assertDoesNotExist()
+    }
+
+    @Test fun disabledWorkProfileSupportHidesWorkProfileUiEvenWhenPresent() {
+        val processes = listOf(
+            ProcessResource(41, 1, personalApp.uid, "u0_a421", "Personal worker", "", "S", 2.0, 100, 200),
+            ProcessResource(42, 1, workApp.uid, "u10_a421", "Work worker", "", "S", 3.0, 100, 200),
+        )
+        compose.setContent {
+            BackgroundCheckTheme {
+                BackgroundCheckApp(
+                    state = UiState(access = AccessState.READY, loading = false,
+                        apps = listOf(personalApp, workApp), profiles = listOf(personal, work),
+                        workProfilePresent = true, workProfileSupportEnabled = false,
+                        resources = ResourceSnapshot(processes = processes, processesKnown = true, cpuPercent = 25.0),
+                        energy = EnergySnapshot(uids = listOf(UidEnergy(personalApp.uid, 2.0), UidEnergy(workApp.uid, 3.0)), estimatedTotalMah = 10.0)),
+                    onRefresh = {}, onConnect = {}, onSelect = {}, onDismissDetail = {},
+                    onAction = {}, onUndo = {}, onOpenAppSettings = {}, onOpenShizuku = {},
+                    onOpenWirelessSettings = {}, onClearMessage = {}, onRefreshResources = {},
+                    onRefreshEnergy = {}, onSetMonitorPaused = {}, onSetMonitorInterval = {},
+                    onMonitorVisible = {}, onForceStop = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("overview-profile-all").assertDoesNotExist()
+        compose.onNodeWithTag("overview-profile-10").assertDoesNotExist()
+        compose.onNodeWithText("Profiles in scope").assertDoesNotExist()
+        compose.onNodeWithText("Apps", substring = false).performClick()
+        compose.onNodeWithTag("apps-list").performScrollToNode(hasTestTag("app-row-${personalApp.key}"))
+        compose.onNodeWithTag("app-row-${workApp.key}").assertDoesNotExist()
+        compose.openAppFilters()
+        compose.onNodeWithTag("apps-profile-all").assertDoesNotExist()
+        compose.onNodeWithTag("apps-profile-10").assertDoesNotExist()
+        compose.onNodeWithText("Monitor", substring = false).performClick()
+        compose.onNodeWithText("Profiles and scope").assertDoesNotExist()
+        compose.scrollPaneTo("monitor-list", hasTestTag("process-row-41"))
+        compose.onNodeWithTag("process-row-41").assertExists()
+        compose.onNodeWithTag("process-row-42").assertDoesNotExist()
+    }
+
     private fun capture(name: String) {
         compose.waitForIdle()
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()

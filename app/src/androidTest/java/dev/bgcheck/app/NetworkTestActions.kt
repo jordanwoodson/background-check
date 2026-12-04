@@ -23,6 +23,7 @@ internal class NetworkTestPreferences(private val overrides: Map<String, Any?> =
             val prefs = context.getSharedPreferences(Constants.Settings.PREFS_NAME, Context.MODE_PRIVATE)
             val baseline = mapOf<String, Any?>(
                 Constants.Settings.KEY_SHOW_FIREWALL_START_PROMPT to false,
+                Constants.Settings.KEY_WORK_PROFILE_SUPPORT to true,
                 Constants.Settings.KEY_FIREWALL_FILTER_TYPE to "all",
                 Constants.Settings.KEY_FIREWALL_FILTER_STATE to null,
                 Constants.Settings.KEY_FIREWALL_FILTER_PROFILE to "all",

@@ -84,15 +84,15 @@ internal fun networkProfileChoices(discovered: List<ProfileChoice>, saved: Strin
     }
 }
 
-internal fun networkFilterSummary(filter: FirewallFilterState, profiles: List<ProfileChoice>, compact: Boolean): String =
+internal fun networkFilterSummary(filter: FirewallFilterState, profiles: List<ProfileChoice>, compact: Boolean, showProfiles: Boolean = true): String =
     (listOf(when {
         networkFilterMatches(filter.packageType, Constants.Packages.TYPE_USER) -> "User apps"
         networkFilterMatches(filter.packageType, Constants.Packages.TYPE_SYSTEM) -> "System apps"
         else -> "All apps"
     }, networkAccessChoices.firstOrNull { networkFilterMatches(it.value, filter.networkState ?: "Any") }
-        ?.label?.takeUnless { networkFilterMatches(it, "Any") } ?: "Any access",
-        profiles.firstOrNull { networkFilterMatches(it.value, filter.profileFilter) }?.label
-            ?: if (networkFilterMatches(filter.profileFilter, "All")) "All profiles" else filter.profileFilter) +
+        ?.label?.takeUnless { networkFilterMatches(it, "Any") } ?: "Any access") +
+        (if (showProfiles) listOf(profiles.firstOrNull { networkFilterMatches(it.value, filter.profileFilter) }?.label
+            ?: if (networkFilterMatches(filter.profileFilter, "All")) "All profiles" else filter.profileFilter) else emptyList()) +
         listOfNotNull("Internet-capable only".takeIf { filter.internetOnly }) +
         if (compact) listOf("Compact") else emptyList()).joinToString(" · ")
 

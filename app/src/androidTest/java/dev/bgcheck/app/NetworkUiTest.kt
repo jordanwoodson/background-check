@@ -178,4 +178,26 @@ class NetworkUiTest {
             instrumentation.removeMonitor(monitor)
         }
     }
+
+    @Test fun workProfileToggleInSettingsReflectsProfilePresence() {
+        compose.openFirewallSettings()
+        compose.onNodeWithTag("network-settings-list").performScrollToNode(hasTestTag("network-settings-work-profiles"))
+        val toggle = compose.onNodeWithTag("network-settings-work-profiles")
+        toggle.assertIsDisplayed()
+        val present = dev.bgcheck.network.data.multiuser.HiddenApiHelper.isWorkProfilePresent(context)
+        if (!present) {
+            toggle.assertIsOff()
+            toggle.assertIsNotEnabled()
+            compose.onNodeWithText("No work profile detected on this device.").assertIsDisplayed()
+        } else {
+            toggle.assertIsEnabled()
+            toggle.assertIsOn()
+            toggle.performClick()
+            toggle.assertIsOff()
+            assertFalse(prefs.getBoolean(Constants.Settings.KEY_WORK_PROFILE_SUPPORT, true))
+            toggle.performClick()
+            toggle.assertIsOn()
+            assertTrue(prefs.getBoolean(Constants.Settings.KEY_WORK_PROFILE_SUPPORT, false))
+        }
+    }
 }

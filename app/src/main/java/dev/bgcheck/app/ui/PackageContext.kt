@@ -110,6 +110,7 @@ internal fun PackageSources(app: AppEntry) {
 
 @Composable
 internal fun AssociatedPackages(state: UiState, app: AppEntry, onSelect: (AppEntry) -> Unit) {
+    val showProfiles = state.showWorkProfiles
     val entries = remember(state.apps, state.uninstalledApps, app.userId) {
         (state.apps + state.uninstalledApps).filter { it.userId == app.userId }.associateBy { it.packageName }
     }
@@ -133,10 +134,10 @@ internal fun AssociatedPackages(state: UiState, app: AppEntry, onSelect: (AppEnt
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(entry?.label ?: PackageDescriptions.label(association.packageName, association.packageName),
                                 style = MaterialTheme.typography.titleSmall, color = Purple)
-                            entry?.let { ProfileLabel(it.profile) }
+                            if (showProfiles) entry?.let { ProfileLabel(it.profile) }
                             Text(association.packageName, style = MaterialTheme.typography.bodySmall.copy(fontFamily = ReadingFont), color = Muted)
                             Text(when {
-                                entry == null -> "Not in ${app.profile.name} app inventory"
+                                entry == null -> if (showProfiles) "Not in ${app.profile.name} app inventory" else "Not in app inventory"
                                 !entry.installed -> "Uninstalled for this user · view details"
                                 !entry.enabled -> "Installed · disabled · view details"
                                 else -> "Installed · view details"

@@ -51,4 +51,14 @@ class ProtectionSummaryTest {
         assertFalse(summary.active)
         assertEquals("Starting", summary.status)
     }
+
+    @Test fun singleProfileSummaryOmitsCrossProfileScopeDetails() {
+        val summary = ProtectionSummary.from(
+            FirewallState.Running(FirewallBackendType.VPN), FirewallHealth.Healthy,
+            listOf(AndroidProfile(0, "Personal", serialNumber = 0)), 0, false, showProfiles = false,
+        )
+        assertTrue(summary.active)
+        assertFalse(summary.detail.contains("profile", ignoreCase = true))
+        assertFalse(summary.detail.contains("Outside active scope"))
+    }
 }

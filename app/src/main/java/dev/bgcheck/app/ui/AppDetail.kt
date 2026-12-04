@@ -110,6 +110,7 @@ internal fun AppDetailSheet(
     val compactHeight = with(LocalDensity.current) { windowHeight.toDp() < 480.dp }
     val confirmationModifier = if (compactHeight) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier
     val confirmationProperties = DialogProperties(usePlatformDefaultWidth = !compactHeight)
+    val showProfiles = state.showWorkProfiles
     val profile = state.profiles.firstOrNull { it.userId == app.userId } ?: app.profile
     val profileAvailable = profile.available && (app.profile.serialNumber == null || profile.serialNumber == null || app.profile.serialNumber == profile.serialNumber)
     val policy = state.policy?.takeIf {
@@ -214,7 +215,7 @@ internal fun AppDetailSheet(
                                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Package name", app.packageName))
                                 Toast.makeText(context, "Package name copied", Toast.LENGTH_SHORT).show()
                             }.padding(vertical = 12.dp))
-                        ProfileLabel(profile)
+                        if (showProfiles) ProfileLabel(profile)
                         Text((if (app.system) "System app" else "User app") + if (!app.installed) " · Uninstalled" else "", style = MaterialTheme.typography.labelMedium, color = Green)
                     }
                 }
@@ -230,7 +231,7 @@ internal fun AppDetailSheet(
                     HorizontalDivider(color = Outline)
                     AppDetailPackage(app, profileAvailable, profile.unavailableReason, state.busy || packageBusy,
                         onConnect, onFirewallSettings, onAction = { pkg, action -> sheetMessage = null; packageActionsModel.run(pkg, action) },
-                        firewallSettings.allowCriticalPackageUninstall, packagesModel, packageActions.revision)
+                        firewallSettings.allowCriticalPackageUninstall, packagesModel, packageActions.revision, showProfile = showProfiles)
                     sheetMessage?.let { message ->
                         SelectionContainer { InfoCard("Update", message, Icons.Rounded.Info, accent = Green) }
                     }
@@ -299,7 +300,7 @@ internal fun AppDetailSheet(
                     HorizontalDivider(color = Outline)
                     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                         Text("Battery optimization", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                        Text("Doze pauses activity while your phone is idle. Its exemption applies across Android profiles.", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                        Text(if (showProfiles) "Doze pauses activity while your phone is idle. Its exemption applies across Android profiles." else "Doze pauses activity while your phone is idle.", style = MaterialTheme.typography.bodyMedium, color = Muted)
                         DetailValue("Doze exemption", if (!ready) "Access needed" else when (policy?.dozeExempt) { true -> "Exempt"; false -> "Not exempt"; null -> "Unknown" })
                         if (policy?.systemExempt == true) {
                             Text("Android includes this app in its built-in exemption list. That exemption cannot be removed here.", style = MaterialTheme.typography.bodySmall, color = Orange)
@@ -319,7 +320,7 @@ internal fun AppDetailSheet(
                     HorizontalDivider(color = Outline)
                     AppDetailPackage(app, profileAvailable, profile.unavailableReason, state.busy || packageBusy,
                         onConnect, onFirewallSettings, onAction = { pkg, action -> sheetMessage = null; packageActionsModel.run(pkg, action) },
-                        firewallSettings.allowCriticalPackageUninstall, packagesModel, packageActions.revision)
+                        firewallSettings.allowCriticalPackageUninstall, packagesModel, packageActions.revision, showProfile = showProfiles)
                     policy?.takeIf { ready }?.let {
                         Text("Settings checked ${dateTimeLabel(it.capturedAt)}. Changes are read back before being reported as applied.", style = MaterialTheme.typography.bodySmall, color = Muted)
                     }
@@ -376,7 +377,7 @@ internal fun AppDetailSheet(
             title = { Text("Force stop ${app.label}?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Profile: ${profile.displayLabel()}")
+                    if (showProfiles) Text("Profile: ${profile.displayLabel()}")
                     if (app.system) Text("This is a system package. Force stopping it may cause system instability.", color = Orange)
                     Text("This ends the app’s activity now. Unsaved work may be lost, and notifications, syncing and scheduled work may stop until you open the app again.")
                     Text("Force stop has no Undo. Your background and battery optimization settings remain in place.")
@@ -406,8 +407,8 @@ internal fun AppDetailSheet(
             title = { Text(actionTitle(action)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("For ${app.label} in ${profile.name}: " + actionExplanation(action))
-                    if (action == ControlAction.EXEMPT_DOZE || action == ControlAction.OPTIMIZE_DOZE) {
+                    Text("For ${app.label}${if (showProfiles) " in ${profile.name}" else ""}: " + actionExplanation(action))
+                    if (showProfiles && (action == ControlAction.EXEMPT_DOZE || action == ControlAction.OPTIMIZE_DOZE)) {
                         val copies = state.apps.filter { it.packageName == app.packageName }.map { it.profile.displayLabel() }.distinct()
                         Text("This changes the Doze exemption across Android profiles, including personal and work copies. Undo also affects every copy.", style = MaterialTheme.typography.bodySmall, color = Orange)
                         if (copies.isNotEmpty()) Text("Known copies: ${copies.joinToString()}", style = MaterialTheme.typography.bodySmall)
@@ -461,7 +462,7 @@ private fun AppResourceDiagnostics(
     val services = ListSorting.services(diagnostics?.services.orEmpty(), serviceSort, serviceDirection)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ResourceValue("Android UID", app.uid.toString())
-        ProfileLabel(app.profile)
+        if (state.showWorkProfiles) ProfileLabel(app.profile)
         if (uidApps.size > 1) {
             Text("Shared UID · ${uidApps.size} apps", style = MaterialTheme.typography.titleMedium, color = Orange)
             SourceNote("${uidApps.joinToString { it.label }} share this UID. All process and battery figures below belong to the shared UID, not solely to ${app.label}.")
