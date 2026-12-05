@@ -33,7 +33,8 @@ palette in both system modes. Unfolded captures include the rail, hinge and seco
   It updates `screenshots/reference` and logs the reason, author and changed images in
   `screenshots/records.log`. List the changed images in your report. Leave unexplained differences
   visible. Keep the comparison tolerance and all affected tests intact.
-- Every agent must use the record command for reference changes. The Claude Code hook in
-  `.claude/settings.json` blocks manual edits to references and their log, and direct record tasks.
+- Every agent must use the record command for reference changes. `scripts/screenshot-guard`
+  blocks manual edits to references and their log, and direct record tasks: it is a hook for Claude
+  Code (`.claude/settings.json`) and, through `~/.local/share/agent-hooks`, for Codex and Antigravity.
 - The suite uses Android's generic icon for fixture packages. Live enforcement, system prompts,
   backups, logs, additional profiles and transient dialogs are outside its scope.
