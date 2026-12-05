@@ -23,6 +23,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "Background Check"
     }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+    }
     lint { checkDependencies = true }
     buildFeatures { compose = true; aidl = true; buildConfig = true }
     compileOptions {
@@ -70,6 +74,12 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("org.mockito:mockito-core:5.25.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.window:window-testing:1.5.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
     androidTestImplementation("androidx.room:room-runtime:2.8.4")
@@ -78,4 +88,27 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.05.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// CI runs the plain unit tests. Load the renderer only for screenshot requests so ordinary
+// builds retain their configuration cache and never read or write references.
+val screenshotRun = gradle.startParameter.taskNames.any { "Roborazzi" in it } ||
+    listOf("record", "compare", "verify").any { providers.gradleProperty("roborazzi.test.$it").orNull == "true" }
+if (screenshotRun) {
+    apply(plugin = "io.github.takahirom.roborazzi")
+    extensions.configure<io.github.takahirom.roborazzi.RoborazziExtension> {
+        outputDir.set(layout.projectDirectory.dir(
+            providers.gradleProperty("bgcheck.screenshots.dir").orElse("../screenshots/reference")
+        ))
+        compare { outputDir.set(layout.buildDirectory.dir("screenshots/diff")) }
+    }
+}
+tasks.withType<Test>().configureEach {
+    if (screenshotRun) {
+        notCompatibleWithConfigurationCache("Roborazzi 1.81 captures the Gradle project in its output directory provider")
+        inputs.files(fileTree(rootProject.file("screenshots/reference")))
+            .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("screenshotReferences")
+    } else {
+        exclude("**/screenshots/**")
+    }
 }
