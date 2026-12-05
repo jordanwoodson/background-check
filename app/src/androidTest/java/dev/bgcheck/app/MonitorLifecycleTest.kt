@@ -44,7 +44,7 @@ class MonitorLifecycleTest {
         lateinit var model: BackgroundViewModel
         compose.runOnUiThread { model = ViewModelProvider(compose.activity)[BackgroundViewModel::class.java] }
         compose.waitUntil(30_000) { model.state.value.resources?.processesKnown == true && !model.state.value.refreshing }
-        compose.runOnUiThread { model.select(model.state.value.apps.first { it.packageName == "dev.bgcheck.app" }) }
+        compose.runOnUiThread { model.select(model.state.value.apps.first { it.packageName == BuildConfig.APPLICATION_ID }) }
         compose.waitUntil(20_000) { model.state.value.diagnostics != null && !model.state.value.diagnosticsLoading }
         val before = model.state.value.diagnostics?.capturedAt
         compose.runOnUiThread { model.refresh(); model.onPause() }

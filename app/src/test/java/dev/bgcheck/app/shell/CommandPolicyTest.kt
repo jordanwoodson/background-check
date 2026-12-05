@@ -1,5 +1,6 @@
 package dev.bgcheck.app.shell
 
+import dev.bgcheck.app.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -20,7 +21,7 @@ class CommandPolicyTest {
         val commands = listOf(
             listOf("top", "-b", "-n", "2", "-d", "1", "-s", "4", "-o", "PID,PPID,UID,%CPU,RSS,VSZ,S,USER,CMDLINE"),
             listOf("cat", "/proc/meminfo"),
-            listOf("dumpsys", "batterystats", "-c", "dev.bgcheck.app"),
+            listOf("dumpsys", "batterystats", "-c", BuildConfig.APPLICATION_ID),
             listOf("dumpsys", "meminfo", "--local", "--package", "com.example.app"),
             listOf("dumpsys", "activity", "-p", "com.example.app", "services"),
             listOf("pm", "list", "packages", "-U", "--user", "0"),

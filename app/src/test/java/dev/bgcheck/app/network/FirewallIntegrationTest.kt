@@ -3,6 +3,7 @@ package dev.bgcheck.app.network
 import dev.bgcheck.network.domain.firewall.*
 import dev.bgcheck.network.domain.model.*
 import dev.bgcheck.network.utils.Constants
+import dev.bgcheck.network.BuildConfig as NetworkBuildConfig
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,8 +12,11 @@ class FirewallIntegrationTest {
 
     @Test fun hostIdentityAndKernelStateAreIsolated() {
         assertTrue(Constants.App.isOwnApp("dev.bgcheck.app"))
+        assertTrue(Constants.App.isOwnApp("dev.bgcheck.app.debug"))
         assertFalse(Constants.App.isOwnApp("io.github.dorumrr.de1984"))
-        assertEquals("bgcheck", Constants.App.ROOT_NAME_PREFIX)
+        // Unit tests build the debug variant, which keeps its kernel state apart from the release app's.
+        assertEquals("dev.bgcheck.app.debug", NetworkBuildConfig.APPLICATION_ID)
+        assertEquals("bgcheckdbg", Constants.App.ROOT_NAME_PREFIX)
     }
 
     @Test fun networksRoamingAndOfflineHoldKeepRequestedBlocks() {

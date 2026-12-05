@@ -36,7 +36,7 @@ class NetworkBootRuntimeTest {
         prefs.edit().putString(Constants.Settings.KEY_FIREWALL_MODE, "vpn")
             .putBoolean(Constants.Settings.KEY_SHOW_FIREWALL_START_PROMPT, false).commit()
         ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
-            "appops set dev.bgcheck.app ACTIVATE_VPN allow"
+            "appops set ${BuildConfig.APPLICATION_ID} ACTIVATE_VPN allow"
         )).use { it.readBytes() }
         val uid = context.packageManager.getApplicationInfo("dev.bgcheck.fixture", 0).uid
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {

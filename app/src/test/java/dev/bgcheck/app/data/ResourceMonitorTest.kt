@@ -1,5 +1,6 @@
 package dev.bgcheck.app.data
 
+import dev.bgcheck.app.BuildConfig
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -71,7 +72,7 @@ class ResourceMonitorTest {
             "9,0,i,vers,36,215,build,build\n9,0,l,pws,5000,200,190,210"
         }
         val result = monitor.energy()
-        assertEquals(listOf(listOf("dumpsys", "batterystats", "-c", "dev.bgcheck.app")), calls)
+        assertEquals(listOf(listOf("dumpsys", "batterystats", "-c", BuildConfig.APPLICATION_ID)), calls)
         assertEquals(200.0, result.estimatedTotalMah!!, 0.001)
     }
 

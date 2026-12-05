@@ -81,7 +81,7 @@ object PackageDescriptions {
         describe("Provides Motorola customization, gestures and device feature settings.", "com.motorola.moto")
         describe("Enables Motorola gesture shortcuts, such as motions for the flashlight or camera.", "com.motorola.actions")
         describe("Groups Motorola security and privacy controls, including network protection and secure folders.", "com.motorola.securityhub")
-        describe("Checks app activity, battery use and background settings on this device.", "dev.bgcheck.app")
+        describe("Checks app activity, battery use and background settings on this device.", "dev.bgcheck.app", "dev.bgcheck.app.debug")
         describe("Lets authorized apps use Android system APIs through an ADB or root service.", "moe.shizuku.privileged.api")
         describe("Connects this device to your private Tailscale network.", "com.tailscale.ipn")
         describe("Runs a terminal and Linux command-line tools on Android.", "com.termux")

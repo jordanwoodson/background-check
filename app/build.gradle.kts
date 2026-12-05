@@ -21,6 +21,7 @@ android {
         versionCode = providers.gradleProperty("releaseVersionCode").map(String::toInt).getOrElse(3)
         versionName = providers.gradleProperty("releaseVersionName").getOrElse("1.1.1")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = "Background Check"
     }
     lint { checkDependencies = true }
     buildFeatures { compose = true; aidl = true; buildConfig = true }
@@ -45,6 +46,9 @@ android {
             if (signingProperties.isNotEmpty()) signingConfig = signingConfigs.getByName("localRelease")
         }
         debug {
+            // Installs beside the release app, so its data survives testing a local build.
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "Background Check debug"
             if (signingProperties.isNotEmpty()) signingConfig = signingConfigs.getByName("localRelease")
         }
     }

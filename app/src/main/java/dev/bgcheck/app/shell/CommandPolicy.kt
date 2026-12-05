@@ -1,5 +1,7 @@
 package dev.bgcheck.app.shell
 
+import dev.bgcheck.app.BuildConfig
+
 /** The privileged process has no general-purpose shell endpoint. */
 internal object CommandPolicy {
     private val packageName = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")
@@ -17,7 +19,7 @@ internal object CommandPolicy {
                 (args.size == 6 || validPackage(args[6]))
             "dumpsys" -> args == listOf("dumpsys", "activity", "processes") ||
                 (args.size == 4 && args.take(3) == listOf("dumpsys", "meminfo", "--local") && validNumber(args[3]) && args[3] != "0") ||
-                args == listOf("dumpsys", "batterystats", "-c", "dev.bgcheck.app") ||
+                args == listOf("dumpsys", "batterystats", "-c", BuildConfig.APPLICATION_ID) ||
                 (args.size == 5 && args.take(4) == listOf("dumpsys", "meminfo", "--local", "--package") && validPackage(args[4])) ||
                 (args.size == 5 && args.take(3) == listOf("dumpsys", "activity", "-p") && validPackage(args[3]) && args[4] == "services") ||
                 (args.size == 3 && args[1] == "package" && validPackage(args[2]))

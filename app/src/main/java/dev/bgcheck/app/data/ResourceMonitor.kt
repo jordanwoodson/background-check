@@ -1,5 +1,6 @@
 package dev.bgcheck.app.data
 
+import dev.bgcheck.app.BuildConfig
 import java.util.concurrent.CancellationException
 
 class ResourceMonitor(private val execute: suspend (List<String>) -> String) {
@@ -16,7 +17,7 @@ class ResourceMonitor(private val execute: suspend (List<String>) -> String) {
         // A package argument suppresses history in -c while AOSP still outputs all UID aggregates.
         // --checkin is deliberately never used: it may consume completed battery statistics.
         val snapshot = read("Battery statistics", warnings) {
-            ResourceParsers.energy(execute(listOf("dumpsys", "batterystats", "-c", "dev.bgcheck.app")))
+            ResourceParsers.energy(execute(listOf("dumpsys", "batterystats", "-c", BuildConfig.APPLICATION_ID)))
         } ?: EnergySnapshot()
         return snapshot.copy(warnings = snapshot.warnings + warnings)
     }

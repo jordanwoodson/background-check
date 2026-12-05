@@ -25,10 +25,11 @@ class UsbPackageAuditTest {
     @Test fun allRecordedPhoneAppsHavePurposesAndCorrectIdentityLinks(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val testPackage = InstrumentationRegistry.getInstrumentation().context.packageName
         val descriptor = automation.executeShellCommand("pm list packages -u --user ${Process.myUid() / 100000}")
         val expected = ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readLines() }
-            .filter { it.startsWith("package:") }.map { it.removePrefix("package:") }.toSet() - "dev.bgcheck.app.test"
-        val inventory = AppInventory(context).load().filter { it.packageName != "dev.bgcheck.app.test" }
+            .filter { it.startsWith("package:") }.map { it.removePrefix("package:") }.toSet() - testPackage
+        val inventory = AppInventory(context).load().filter { it.packageName != testPackage }
         assertEquals("The app inventory must cover the shell inventory", expected, inventory.map { it.packageName }.toSet())
         val byId = inventory.associateBy { it.packageName }
         inventory.forEach { app ->

@@ -117,7 +117,7 @@ class NetworkUiTest {
         assertFalse("Stop firewall before this test", prefs.getBoolean(Constants.Settings.KEY_FIREWALL_ENABLED, false))
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(
-            "am start -W -n dev.bgcheck.app/dev.bgcheck.network.ui.tile.TileSettingsActivity -a dev.bgcheck.network.REQUEST_VPN_PERMISSION --es package_name dev.bgcheck.fixture --ei user_id 10 --ez dev.bgcheck.network.extra.OPEN_NETWORK false"
+            "am start -W -n ${BuildConfig.APPLICATION_ID}/dev.bgcheck.network.ui.tile.TileSettingsActivity -a dev.bgcheck.network.REQUEST_VPN_PERMISSION --es package_name dev.bgcheck.fixture --ei user_id 10 --ez dev.bgcheck.network.extra.OPEN_NETWORK false"
         )).use { it.readBytes() }
         compose.awaitNetworkNode("network-screen")
         compose.onNodeWithTag("network-sheet").assertDoesNotExist()
@@ -160,7 +160,7 @@ class NetworkUiTest {
             requests.forEach { (action, token) ->
                 compose.onNodeWithTag("nav-overview").performClick()
                 ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
-                    "am start -W -n dev.bgcheck.app/.MainActivity -f 0x24000000 -a $action$token"
+                    "am start -W -n ${BuildConfig.APPLICATION_ID}/dev.bgcheck.app.MainActivity -f 0x24000000 -a $action$token"
                 )).use { it.readBytes() }
                 compose.awaitNetworkNode("network-screen")
                 compose.onNodeWithTag("nav-network").assertIsSelected()

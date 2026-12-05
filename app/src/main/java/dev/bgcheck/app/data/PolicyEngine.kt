@@ -1,5 +1,6 @@
 package dev.bgcheck.app.data
 
+import dev.bgcheck.network.utils.Constants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -211,6 +212,6 @@ class PolicyEngine(private val execute: suspend (List<String>) -> String, privat
         const val legacyOp = "RUN_IN_BACKGROUND"
         val allowlistCommand = listOf("cmd", "deviceidle", "whitelist")
         val writableModes = setOf("allow", "ignore", "deny", "default")
-        val protectedPackages = setOf("android", "dev.bgcheck.app", "moe.shizuku.privileged.api", "com.android.systemui", "com.android.phone", "com.android.settings", "com.android.shell")
+        val protectedPackages = setOf("android", Constants.App.PACKAGE_NAME, Constants.App.PACKAGE_NAME_DEBUG, "moe.shizuku.privileged.api", "com.android.systemui", "com.android.phone", "com.android.settings", "com.android.shell")
     }
 }

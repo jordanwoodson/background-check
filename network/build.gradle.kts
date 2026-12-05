@@ -9,10 +9,14 @@ android {
     compileSdk = 36
     defaultConfig {
         minSdk = 30
-        buildConfigField("String", "APPLICATION_ID", "\"dev.bgcheck.app\"")
         buildConfigField("String", "VERSION_NAME", "\"${providers.gradleProperty("releaseVersionName").getOrElse("1.1.1")}\"")
         buildConfigField("int", "VERSION_CODE", providers.gradleProperty("releaseVersionCode").getOrElse("3"))
         consumerProguardFiles("consumer-rules.pro")
+    }
+    // The app's debug build installs beside the release app as dev.bgcheck.app.debug.
+    buildTypes {
+        release { buildConfigField("String", "APPLICATION_ID", "\"dev.bgcheck.app\"") }
+        debug { buildConfigField("String", "APPLICATION_ID", "\"dev.bgcheck.app.debug\"") }
     }
     buildFeatures { buildConfig = true }
     compileOptions {
