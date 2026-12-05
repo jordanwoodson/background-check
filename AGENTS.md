@@ -9,4 +9,6 @@
 - Write readable commit subjects: they become release notes. Documentation-only pushes do not publish an app update.
 - Devices: read `~/projects/android/AGENTS.md` before using an emulator or the phone. It has the rules
   for `android-emu` (a disposable Pixel 11 Pro Fold emulator of your own) and `android-phone` (the one
-  real Motorola, which is Jordan's everyday phone) that every Android repo here shares.
+  real Motorola, Jordan's dedicated development phone) that every Android repo here shares.
+- Debug builds are `dev.bgcheck.app.debug` ("Background Check debug") and install beside the release
+  app, on the phone too. Code that needs the app's own id reads it from the build, never a literal.
