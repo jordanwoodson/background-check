@@ -12,6 +12,8 @@ Obtainium needs a GitHub token that can read this private repository, just as fo
 
 The [app configuration](../obtainium.json) contains no credentials. Obtainium's normal **Add app** flow downloads the release APK, identifies `dev.bgcheck.app`, and tracks updates. Leave **Track-only** off and **Version detection** on. There is one universal APK per release. Updates retain the app's data and Shizuku authorization because the package and signing key are unchanged.
 
+To add all six apps at once (Background Check, Cana, RuLens, Splitstream, Tinyscreen and Zuku), import [`obtainium-pixel-11-pro-fold.json`](../obtainium-pixel-11-pro-fold.json) with **Import/Export → Obtainium import**. It holds no token: RuLens, Splitstream and Zuku are private, so the token needs those repositories. Zuku replaces Shizuku, so uninstall Shizuku first.
+
 See Obtainium's [source documentation](https://wiki.obtainium.imranr.dev/sources/) and [deep-link documentation](https://wiki.obtainium.imranr.dev/deep_links/).
 
 ## Automatic publishing
